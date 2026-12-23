@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MaxaScan.App/MaxaScan.App.csproj" />
+    <Project Path="src/MaxaScan.Core/MaxaScan.Core.csproj" />
+    <Project Path="src/MaxaScan.Service/MaxaScan.Service.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MaxaScan.Core.Tests/MaxaScan.Core.Tests.csproj" />
+  </Folder>
+</Solution>

@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk.Worker">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>MaxaScan.Service</RootNamespace>
+    <AssemblyName>MaxaScan.Service</AssemblyName>
+    <OutputType>Exe</OutputType>
+    <ApplicationIcon>..\..\installer\maxascan.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\MaxaScan.Core\MaxaScan.Core.csproj" />
+  </ItemGroup>
+</Project>
