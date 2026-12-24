@@ -148,23 +148,30 @@ public partial class MainWindow : Window
 
     private void PairCode_Click(object sender, RoutedEventArgs e) => SettingsWindow.NewCode(this, ServiceExe);
 
-    /// <summary>The paired servers from servers.json. Logged, and read again later if the start missed them.</summary>
+    private string _remotesLog = "";
+
+    /// <summary>
+    /// The paired servers from servers.json. Read again on every refresh, so a start that missed one (or all) of them
+    /// puts itself right; logged when something is different from the last time.
+    /// </summary>
     private void LoadRemotes()
     {
+        string line;
         try
         {
             var list = ClientStore.Load().Servers;
             foreach (var s in list)
-                if (_remotes.All(r => r.Server.Id != s.Id)) _remotes.Add(new RemoteSource(s, ClientStore.Certificate));
-            App.Log($"servers: {list.Count} in {ClientStore.ServersFile}, shown {_remotes.Count}");
+                if (_remotes.All(r => r.Server.Id != s.Id)) _remotes.Add(new RemoteSource(s, () => ClientStore.Certificate));
+            line = $"servers: {list.Count} in {ClientStore.ServersFile}, shown {_remotes.Count}";
         }
-        catch (Exception ex) { App.Log("servers: " + ex); }
+        catch (Exception ex) { line = "servers: " + ex; }
+        if (line != _remotesLog) App.Log(line);
+        _remotesLog = line;
     }
 
     private async Task RefreshInfosAsync(bool all)
     {
-        // A window that started without its servers (seen twice after an update): read the list again.
-        if (all && _remotes.Count == 0 && System.IO.File.Exists(ClientStore.ServersFile)) LoadRemotes();
+        if (all) LoadRemotes();
         var tasks = (all ? Sources : new[] { _source }).Select(async s =>
         {
             try
@@ -187,7 +194,12 @@ public partial class MainWindow : Window
     {
         SourcesPanel.Children.Clear();
         AddHeader(Loc.T("ThisComputer"), 0);
-        AddVolumes(_local);
+        AddVolumes(_local, network: false);
+        if (_infos.GetValueOrDefault(_local)?.Volumes.Any(v => v.Network is not null) == true)
+        {
+            AddHeader(Loc.T("NetworkDrives"), 22);
+            AddVolumes(_local, network: true);
+        }
         if (_remotes.Count > 0) AddHeader(Loc.T("Servers"), 22);
         foreach (var r in _remotes)
         {
@@ -203,9 +215,9 @@ public partial class MainWindow : Window
             SourcesPanel.Children.Add(row);
             if (_errors.GetValueOrDefault(r) is { } err)
                 SourcesPanel.Children.Add(new TextBlock { Text = err, Foreground = (Brush)FindResource("Muted"), FontSize = 11.5, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 0, 6) });
-            AddVolumes(r);
+            AddVolumes(r, network: false);
         }
-        AdminBox.Visibility = !new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator) && (_infos.GetValueOrDefault(_local)?.Volumes.Any(v => v.FileSystem == "NTFS") ?? true)
+        AdminBox.Visibility = !new System.Security.Principal.WindowsPrincipal(System.Security.Principal.WindowsIdentity.GetCurrent()).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator) && (_infos.GetValueOrDefault(_local)?.Volumes.Any(v => v.FileSystem == "NTFS" && v.Network is null) ?? true)
             ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -216,10 +228,10 @@ public partial class MainWindow : Window
             Margin = new Thickness(2, top, 0, 8),
         });
 
-    private void AddVolumes(IScanSource source)
+    private void AddVolumes(IScanSource source, bool network)
     {
         if (_infos.GetValueOrDefault(source) is not { } info) return;
-        foreach (var v in info.Volumes)
+        foreach (var v in info.Volumes.Where(v => v.Network is not null == network))
         {
             var selected = ReferenceEquals(source, _source) && string.Equals(v.Id, _volume, StringComparison.OrdinalIgnoreCase);
             var used = v.Total > 0 ? (double)(v.Total - v.Free) / v.Total : 0;
@@ -248,6 +260,8 @@ public partial class MainWindow : Window
             bar.SizeChanged += (_, e) => fill.Width = Math.Max(0, e.NewSize.Width * used);
             stack.Children.Add(bar);
             var line = v.State == "scanning" ? Loc.F("Scanning", (int)(v.Progress * 100))
+                : v.Checking ? Loc.T("NetChecking")
+                : v.Offline ? Loc.T("NetOffline")
                 : v.Cloud is not null ? CloudCardLine(v)
                 : v.Total > 0 ? Loc.F("FreeOf", pct, Loc.Size(v.Free)) : v.FileSystem;
             stack.Children.Add(new TextBlock
@@ -256,6 +270,13 @@ public partial class MainWindow : Window
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 ToolTip = v.CloudPlaces is { Count: > 0 } pl ? string.Join("\n", pl.Select(x => x.Path)) : null,
             });
+            if (v.Network is { Length: > 0 } share)
+                stack.Children.Add(new TextBlock
+                {
+                    Text = share, ToolTip = share, Foreground = (Brush)FindResource("Muted"), FontSize = 11,
+                    TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0),
+                });
+            if (v.Offline || v.Checking) stack.Opacity = 0.6;
             card.Child = stack;
             var src = source;
             var vol = v.Id;
@@ -361,8 +382,11 @@ public partial class MainWindow : Window
     /// <summary>The local drive that holds a folder (not a cloud drive).</summary>
     private VolumeInfo? LocalVolumeOf(string path) =>
         _infos.GetValueOrDefault(_local)?.Volumes
-            .Where(x => x.Cloud is null && path.StartsWith(x.Root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+            .Where(x => x.Cloud is null && x.Network is null && path.StartsWith(x.Root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
             .OrderByDescending(x => x.Root.Length).FirstOrDefault();
+
+    private VolumeInfo? NetworkVolumeOf(string path) =>
+        _infos.GetValueOrDefault(_local)?.Volumes.FirstOrDefault(x => x.Network is not null && path.StartsWith(x.Root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
 
     private string CloudSignature(VolumeInfo v) =>
         string.Join("|", (v.CloudPlaces ?? []).Select(p => LocalVolumeOf(p.Path) is { } lv ? $"{lv.Id}:{lv.State}:{lv.ScannedUtc?.Ticks}:{(int)(lv.Progress * 20)}" : "-"));
@@ -484,7 +508,9 @@ public partial class MainWindow : Window
         }
         else
         {
-            EmptyText.Text = v?.Error is { } e ? Loc.T("Error") + ": " + e : Loc.T("NotScanned");
+            EmptyText.Text = v?.Error == "network-offline" || v is { Offline: true } ? Loc.F("NetOfflineText", v.Id, v.Network ?? "")
+                : v?.Error is { } e ? Loc.T("Error") + ": " + e
+                : v?.Network is not null ? Loc.T("NetNotScanned") : Loc.T("NotScanned");
             ScanProgress.Visibility = Visibility.Collapsed;
         }
         GrewPanel.Children.Clear();
@@ -561,8 +587,8 @@ public partial class MainWindow : Window
             var hidden = await src.HiddenAsync(v.Id);
             if (!ReferenceEquals(src, _source)) return;
             var can = hidden.Where(h => h.Kind is "recycle" or "temp" or "wucache" or "shadow").Sum(h => h.Size);
-            FreeTitle.Text = $"{Loc.T("CanFree")} ≈ {Loc.Size(can)}";
-            FreeText.Text = Loc.T("CanFreeText");
+            FreeTitle.Text = v.Network is null ? $"{Loc.T("CanFree")} ≈ {Loc.Size(can)}" : Loc.T("CanFree");
+            FreeText.Text = Loc.T(v.Network is null ? "CanFreeText" : "NetNoHidden");
         }
         catch (Exception ex)
         {
@@ -663,7 +689,7 @@ public partial class MainWindow : Window
         _timer.Stop();
         try
         {
-            var scanning = Sources.Any(s => _infos.GetValueOrDefault(s)?.Volumes.Any(v => v.State == "scanning") == true);
+            var scanning = Sources.Any(s => _infos.GetValueOrDefault(s)?.Volumes.Any(v => v.State == "scanning" || v.Checking) == true);
             if (scanning || DateTime.UtcNow >= _nextInfo)
             {
                 await RefreshInfosAsync(all: !scanning || DateTime.UtcNow >= _nextInfo);
@@ -818,7 +844,9 @@ public partial class MainWindow : Window
         var text = Loc.F("DeleteAsk", names, size, days);
         var clouds = nodes.Select(n => Core.Cleanup.CloudFolders.CloudOf(n.Path)).Where(c => c is not null).Distinct().ToList();
         if (clouds.Count > 0) text += "\n\n⚠ " + Loc.F("DeleteCloud", string.Join(", ", clouds));
-        if (!Dialogs.Confirm(this, Loc.T("DeleteTitle"), text, danger: clouds.Count > 0)) return;
+        var shared = _source is ScanEngine && nodes.Any(n => NetworkVolumeOf(n.Path) is not null);
+        if (shared) text += "\n\n⚠ " + Loc.T("DeleteNetwork");
+        if (!Dialogs.Confirm(this, Loc.T("DeleteTitle"), text, danger: clouds.Count > 0 || shared)) return;
         try
         {
             var r = await _source.DeleteAsync(nodes.Select(n => n.Path).ToList(), $"{Environment.UserName} @ {Environment.MachineName}");
@@ -856,7 +884,7 @@ public partial class MainWindow : Window
         {
             SavePlacement();
             _settings.Save();
-            Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--scan {_volume ?? "C:"} --elevated")
+            Process.Start(new ProcessStartInfo(Environment.ProcessPath!, $"--scan {(CurrentVolume?.Network is null && _source is ScanEngine && _volume is { Length: 2 } ? _volume : "C:")} --elevated")
             {
                 UseShellExecute = true, Verb = "runas",
             });
@@ -892,7 +920,7 @@ public partial class MainWindow : Window
         if (e.Key != Key.Enter) return;
         var text = SearchBox.Text.Trim().Trim('"');
         // A folder path (e.g. C:\Windows\Panther): open it in the view instead of searching names for it.
-        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"^[A-Za-z]:\\"))
+        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"^([A-Za-z]:\\|\\\\)"))
         {
             _ = OpenPathInViewAsync(text);
             return;
@@ -950,7 +978,7 @@ public partial class MainWindow : Window
         list.Servers.Add(w.Result);
         ClientStore.Save(list);
         _remotes.RemoveAll(r => string.Equals(r.Server.ServerThumbprint, w.Result.ServerThumbprint, StringComparison.OrdinalIgnoreCase));
-        var rs = new RemoteSource(w.Result, ClientStore.Certificate);
+        var rs = new RemoteSource(w.Result, () => ClientStore.Certificate);
         _remotes.Add(rs);
         await RefreshInfosAsync(all: true);
         await SelectAsync(rs, null);

@@ -12,9 +12,12 @@ namespace MaxaScan.Core.Remote;
 public sealed class RemoteSource : IScanSource
 {
     private readonly KnownServer _server;
-    private readonly X509Certificate2 _cert;
+    private readonly Func<X509Certificate2> _cert;
 
-    public RemoteSource(KnownServer server, X509Certificate2 clientCert)
+    public RemoteSource(KnownServer server, X509Certificate2 clientCert) : this(server, () => clientCert) { }
+
+    /// <summary>The certificate is taken at the first question: trouble with it shows as an error of the server, which stays in the list.</summary>
+    public RemoteSource(KnownServer server, Func<X509Certificate2> clientCert)
     {
         _server = server;
         _cert = clientCert;
@@ -34,7 +37,7 @@ public sealed class RemoteSource : IScanSource
             User = Environment.UserName,
             Version = AppPaths.Version,
         };
-        var (response, _) = await ExchangeAsync(_server.Host, _server.Port, _cert, _server.ServerThumbprint, request, timeoutMs, ct);
+        var (response, _) = await ExchangeAsync(_server.Host, _server.Port, _cert(), _server.ServerThumbprint, request, timeoutMs, ct);
         LastVersion = response.Version;
         if (!response.Ok) throw new InvalidOperationException(response.Message);
         return response.Get<T>();
@@ -133,10 +136,43 @@ public static class ClientStore
     public static string ServersFile => System.IO.Path.Combine(Directory, "servers.json");
     public static string CertificateFile => System.IO.Path.Combine(Directory, "client-identity.bin");
 
-    private static X509Certificate2? _cert;
-    public static X509Certificate2 Certificate =>
-        _cert ??= Identity.LoadOrCreate(CertificateFile, $"MaxaScan window {Environment.MachineName}", machineScope: false);
+    public static string BackupFile => ServersFile + ".bak";
 
-    public static KnownServerList Load() => JsonStore.LoadOrNew<KnownServerList>(ServersFile);
-    public static void Save(KnownServerList list) => JsonStore.Save(ServersFile, list);
+    private static readonly object CertLock = new();
+    private static X509Certificate2? _cert;
+    public static X509Certificate2 Certificate
+    {
+        get { lock (CertLock) return _cert ??= Identity.LoadOrCreate(CertificateFile, $"MaxaScan window {Environment.MachineName}", machineScope: false); }
+    }
+
+    /// <summary>
+    /// The paired servers. A list that cannot be read is never taken for an empty one: it is tried again, then the
+    /// second copy is used; if there is none, this throws (so nothing is saved over the real list).
+    /// </summary>
+    public static KnownServerList Load()
+    {
+        Exception? error = null;
+        foreach (var file in new[] { ServersFile, BackupFile })
+        {
+            for (var i = 0; i < 4 && File.Exists(file); i++)
+            {
+                try
+                {
+                    using var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+                    if (JsonSerializer.Deserialize<KnownServerList>(s, JsonStore.Options) is { } list) return list;
+                    break;
+                }
+                catch (JsonException ex) { error = ex; break; }
+                catch (FileNotFoundException) { break; }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { error = ex; Thread.Sleep(100); }
+            }
+        }
+        return error is null ? new KnownServerList() : throw new IOException("servers.json: " + error.Message, error);
+    }
+
+    public static void Save(KnownServerList list)
+    {
+        JsonStore.Save(ServersFile, list);
+        try { JsonStore.Save(BackupFile, list); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
 }

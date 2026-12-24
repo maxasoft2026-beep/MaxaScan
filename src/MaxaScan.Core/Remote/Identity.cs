@@ -18,8 +18,15 @@ public static class Identity
     {
         if (File.Exists(file))
         {
-            try { return Load(file, machineScope); }
-            catch (CryptographicException) { /* unreadable (copied from another computer): make a new one */ }
+            // Windows may refuse for a moment (right after sign-in or an update): the pairing hangs on this file,
+            // so it is tried again, and a file that really cannot be read is set aside, not written over.
+            for (var i = 0; ; i++)
+            {
+                try { return Load(file, machineScope); }
+                catch (Exception ex) when (ex is CryptographicException or IOException && i < 3) { Thread.Sleep(150); }
+                catch (CryptographicException) { break; }   // e.g. copied from another computer: make a new one
+            }
+            File.Copy(file, file + ".unreadable", overwrite: true);
         }
         var pfx = CreatePfx(subjectName);
         var dir = Path.GetDirectoryName(Path.GetFullPath(file));

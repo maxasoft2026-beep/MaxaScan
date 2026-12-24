@@ -31,6 +31,12 @@ public sealed class VolumeInfo
     /// <summary>Every place on this computer the cloud keeps in sync (its own folder and folders from elsewhere).</summary>
     public List<CloudPlace>? CloudPlaces { get; set; }
     public double ScanSeconds { get; set; }
+    /// <summary>A mapped network drive: its share (\\server\share). Null for the computer's own drives.</summary>
+    public string? Network { get; set; }
+    /// <summary>The network drive did not answer the last time it was asked.</summary>
+    public bool Offline { get; set; }
+    /// <summary>The network drive has not answered yet (asked for the first time).</summary>
+    public bool Checking { get; set; }
 }
 
 /// <summary>A folder on this computer that a cloud service keeps in sync.</summary>

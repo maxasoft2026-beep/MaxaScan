@@ -40,6 +40,14 @@ public static class Loc
     {
         ["ThisComputer"] = ("THIS COMPUTER", "ТОЗИ КОМПЮТЪР"),
         ["Servers"] = ("SERVERS (AGENT)", "СЪРВЪРИ (АГЕНТ)"),
+        ["NetworkDrives"] = ("NETWORK DRIVES", "МРЕЖОВИ УСТРОЙСТВА"),
+        ["NetChecking"] = ("Checking the connection…", "Проверява се връзката…"),
+        ["NetOffline"] = ("No connection", "Няма връзка"),
+        ["NetOfflineText"] = ("Drive {0} does not answer now ({1}). Is the server on, and are you in the same network or VPN?", "Устройство {0} не отговаря в момента ({1}). Включен ли е сървърът и в същата мрежа или VPN ли сте?"),
+        ["NetNotScanned"] = ("Not scanned yet – press „Scan“. A network drive is read folder by folder over the network, so a big one takes a while. If MaxaScan is installed on the server itself, „+ Add server“ is much faster.", "Още не е сканирано – натиснете „Сканирай“. Мрежовото устройство се чете папка по папка през мрежата и голямо устройство отнема време. Ако MaxaScan е инсталирана на самия сървър, „+ Добави сървър“ е много по-бързо."),
+        ["NetNoHidden"] = ("Not known for a network drive – it can be seen only on the server itself.", "За мрежово устройство не се вижда – само на самия сървър."),
+        ["NetOwners"] = ("For a network drive the owners are not known from here. Install MaxaScan on the server itself and connect with „+ Add server“.", "За мрежово устройство собствениците не се виждат оттук. Инсталирайте MaxaScan на самия сървър и се свържете с „+ Добави сървър“."),
+        ["DeleteNetwork"] = ("This is a network drive: the files disappear for everybody who uses it.", "Това е мрежово устройство: файловете изчезват за всички, които го ползват."),
         ["AddServer"] = ("+ Add server", "+ Добави сървър"),
         ["Scan"] = ("Scan", "Сканирай"),
         ["Grew"] = ("What grew", "Какво порасна"),
@@ -154,8 +162,13 @@ public static class Loc
         ["CleanNote"] = ("Measured only – nothing is deleted here. Open a folder to see what is in it; delete through the tiles (quarantine).", "Само измерено – тук нищо не се изтрива. Отворете папката, за да видите какво има; изтривайте през плочките (с карантина)."),
         // Servers
         ["AddServerTitle"] = ("Add a server", "Добави сървър"),
-        ["ServerAddress"] = ("Address of the server (name or IP)", "Адрес на сървъра (име или IP)"),
-        ["ServerCode"] = ("Pairing code shown at the end of the server's installation", "Код за сдвояване, показан в края на инсталацията на сървъра"),
+        ["AddServerWhat"] = ("See and watch the drives of another computer or server from here. MaxaScan must be installed on that computer too – the code comes from there.", "Вижте и следете оттук дисковете на друг компютър или сървър. MaxaScan трябва да е инсталирана и на него – кодът се взима оттам."),
+        ["AddServerStep1"] = ("1. On the other computer: run the MaxaScan setup and choose „Server“ or „Both“.", "1. На другия компютър: пуснете инсталацията на MaxaScan и изберете „Сървър“ или „И двете“."),
+        ["AddServerStep2"] = ("2. At the end it shows its address and a 4-digit code. For a new code later: open MaxaScan there and press „Pairing code for a laptop“ (bottom left).", "2. Накрая там се показват адресът му и код от 4 цифри. За нов код по-късно: отворете MaxaScan на него и натиснете „Код за сдвояване на лаптоп“ (долу вляво)."),
+        ["AddServerStep3"] = ("3. Type the address and the code here. It is done once; one code is for one laptop and is valid 3 days.", "3. Въведете адреса и кода тук. Прави се само веднъж; един код е за един лаптоп и важи 3 дни."),
+        ["ModeHowServer"] = ("To let other computers see this one: run the MaxaScan setup again and choose „Both“.", "За да виждат този компютър от други: пуснете инсталацията на MaxaScan отново и изберете „И двете“."),
+        ["ServerAddress"] = ("Address of the other computer (name or IP, e.g. 192.168.1.10)", "Адрес на другия компютър (име или IP, напр. 192.168.1.10)"),
+        ["ServerCode"] = ("Code from the other computer (4 digits)", "Код от другия компютър (4 цифри)"),
         ["Port"] = ("Port", "Порт"),
         ["Pair"] = ("Pair", "Сдвои"),
         ["Pairing"] = ("Pairing…", "Сдвояване…"),
@@ -194,6 +207,7 @@ public static class Loc
             "GOOGLE DRIVE. Its drive (e.g. G:) is virtual. The program finds by itself where Google Drive keeps the files on this computer and shows them; „Scan“ there scans those places.\n\n" +
             "SEARCH. The magnifier: by name, type, size, date, owner. AI search: write a question in words (e.g. „videos over 1 GB from last year“); the chosen AI turns it into filters. Only the question is sent – never file names or contents.\n\n" +
             "WARNINGS. When a drive has less free space than the threshold below, a warning appears near the clock (also when the window is closed, if „Stays in the tray“ is on).\n\n" +
+            "NETWORK DRIVES. Mapped drives (e.g. Z:) are in their own section on the left. They are scanned folder by folder over the network. A drive without a connection stays in the list and says so.\n\n" +
             "SERVER. On a computer installed as „Server“ or „Both“ the service scans its drives by itself. On a laptop: „+ Add server“ → the server's address and the 4-digit pairing code (Settings → „Pairing code“ on the server). Works only in the local network or over VPN.\n\n" +
             "UPDATES. The program updates itself, silently, when it is not in use.",
             "СКАНИРАНЕ. Изберете диск вляво и натиснете „Сканирай“. Без администраторски права обикновеното сканиране чете всички папки (от няколко секунди до минута). „Бързо сканиране (админ)“ чете целия диск за секунди; Windows пита за разрешение веднъж. След това програмата сама следи промените.\n\n" +
@@ -203,6 +217,7 @@ public static class Loc
             "GOOGLE DRIVE. Дискът му (напр. G:) е виртуален. Програмата сама открива къде Google Drive пази файловете на този компютър и ги показва; „Сканирай“ там сканира тези места.\n\n" +
             "ТЪРСЕНЕ. Лупата: по име, вид, размер, дата, собственик. AI търсене: напишете въпрос с думи (напр. „видеа над 1 GB от миналата година“); избраният ИИ го превръща във филтри. Праща се само въпросът – никога имена или съдържание на файлове.\n\n" +
             "ПРЕДУПРЕЖДЕНИЯ. Когато на диск остане по-малко свободно място от прага отдолу, до часовника излиза предупреждение (и при затворен прозорец, ако е включено „Остава в лентата до часовника“).\n\n" +
+            "МРЕЖОВИ УСТРОЙСТВА. Мапнатите устройства (напр. Z:) са в отделен раздел вляво. Сканират се папка по папка през мрежата. Устройство без връзка остава в списъка и това се вижда.\n\n" +
             "СЪРВЪР. На компютър, инсталиран като „Сървър“ или „И двете“, услугата сама сканира дисковете му. На лаптопа: „+ Добави сървър“ → адресът на сървъра и 4-цифреният код за сдвояване (Настройки → „Код за сдвояване“ на сървъра). Работи само в местната мрежа или през VPN.\n\n" +
             "ОБНОВЯВАНЕ. Програмата се обновява сама, тихо, когато не се ползва."),
         ["PairCodeSide"] = ("Pairing code for a laptop", "Код за сдвояване на лаптоп"),

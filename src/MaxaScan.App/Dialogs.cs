@@ -364,7 +364,7 @@ public sealed class OwnersWindow : DarkWindow
             {
                 var owners = await source.OwnersAsync(v.Id);
                 Body.Children.Clear();
-                if (owners.Count == 0) { Body.Children.Add(Label(Loc.T("OwnersNeedMft"), muted: true)); return; }
+                if (owners.Count == 0) { Body.Children.Add(Label(Loc.T(v.Network is null ? "OwnersNeedMft" : "NetOwners"), muted: true)); return; }
                 var max = Math.Max(1, owners.Max(o => o.Size));
                 var total = Math.Max(1, owners.Sum(o => o.Size));
                 foreach (var o in owners)
@@ -454,7 +454,7 @@ public sealed class CleanWindow : DarkWindow
             {
                 var items = await source.HiddenAsync(v.Id);
                 Body.Children.Clear();
-                Body.Children.Add(Label(Loc.T("CleanNote"), 12, muted: true));
+                Body.Children.Add(Label(Loc.T(v.Network is null ? "CleanNote" : "NetNoHidden"), 12, muted: true));
                 Body.Children.Add(new Border { Height = 10 });
                 foreach (var h in items.OrderByDescending(h => h.Size))
                 {
@@ -549,13 +549,27 @@ public sealed class AddServerWindow : DarkWindow
 {
     public KnownServer? Result { get; private set; }
 
-    public AddServerWindow(Window owner) : base(owner, Loc.T("AddServerTitle"), 520, 360, resizable: false)
+    public AddServerWindow(Window owner) : base(owner, Loc.T("AddServerTitle"), 580, 360, resizable: false)
     {
         SizeToContent = SizeToContent.Height;
         var host = new TextBox();
         var code = new TextBox { CharacterCasing = CharacterCasing.Upper, FontFamily = new FontFamily("Consolas"), FontSize = 15 };
         var port = new TextBox { Text = AppPaths.DefaultPort.ToString(), Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
         var status = Label("", 12, muted: true);
+        // What a server is and where the code comes from, step by step.
+        var steps = new StackPanel();
+        steps.Children.Add(Label(Loc.T("AddServerWhat")));
+        foreach (var k in new[] { "AddServerStep1", "AddServerStep2", "AddServerStep3" })
+        {
+            var line = Label(Loc.T(k), 12.5);
+            line.Margin = new Thickness(0, 8, 0, 0);
+            steps.Children.Add(line);
+        }
+        Body.Children.Add(new Border
+        {
+            Background = R("Card"), BorderBrush = R("Line"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(14, 12, 14, 12), Margin = new Thickness(0, 0, 0, 14), Child = steps,
+        });
         Body.Children.Add(Label(Loc.T("ServerAddress"), 12, muted: true));
         Body.Children.Add(host);
         Body.Children.Add(new Border { Height = 10 });
@@ -692,6 +706,7 @@ public sealed class SettingsWindow : DarkWindow
             codeBtn.Margin = new Thickness(0, 8, 0, 0);
             Body.Children.Add(codeBtn);
         }
+        else Body.Children.Add(Label(Loc.T("ModeHowServer"), 12, muted: true));
 
         Body.Children.Add(Section(Loc.T("About").ToUpperInvariant()));
         var exe = Environment.ProcessPath is { } p && File.Exists(p) ? File.GetLastWriteTime(p) : DateTime.Now;

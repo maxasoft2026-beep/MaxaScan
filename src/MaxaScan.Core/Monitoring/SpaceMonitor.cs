@@ -75,7 +75,7 @@ public sealed class SpaceMonitor
             }
             if (a.Alerts.Count > 500) a.Alerts.RemoveRange(0, a.Alerts.Count - 500);
             // Written only when something changed (a new hourly sample, a warning), at most every 10 min otherwise:
-            // writing every few seconds filled Windows' setup monitor log on the server (WinSetupMon, 18.12.2026).
+            // writing every few seconds filled Windows' setup monitor log (WinSetupMon).
             if (historyChanged || t - _lastHistorySave >= TimeSpan.FromMinutes(10))
             {
                 JsonStore.Save(HistoryFile, h);

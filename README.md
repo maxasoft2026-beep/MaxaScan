@@ -1,10 +1,76 @@
 # MaxaScan
 
-Анализ на дисковото пространство за Windows (Maxa Soft). Концепция: Google Drive → Claude → „Концепция – MaxaScan“.
+**English** · [Български](#български)
 
-- `src/MaxaScan.Core` – сканиране ($MFT + дневник на промените USN; обикновено сканиране като резерва), индекс, търсене,
-  „Кой колко заема“, скрито място, карантина 30 дни и дневник, предупреждения и прогноза, сдвояване и TLS връзка, тихо обновяване.
-- `src/MaxaScan.App` – прозорецът (WPF, тъмна тема по визията, BG/EN): плочки, „Слънце“, списък, търсене с филтри и с Gemini.
-- `src/MaxaScan.Service` – услугата (сървърен режим, тихо обновяване). `--new-code`, `--clients`, `--install <режим>`, `--uninstall`, `--test-data <папка> [порт]`.
-- `installer/MaxaScan.iss` – инсталатор с режим Обикновен / Сървър / И двете; `build.ps1` – тестове + инсталатор (`-Sign` = Certum, само при публичен код).
-- `tools/proveri-mft.ps1` – проверка на бързото сканиране срещу обикновеното (иска администратор).
+Free, open-source disk space viewer for Windows. See what fills your drives, your network drives and your servers, find the big and old files, and get a warning before the space runs out.
+
+- **License:** MIT · **Publisher:** MaxaSoft · signed with a Certum Open Source Code Signing certificate
+- **Website:** https://maxasoft.app
+
+## Features
+
+- **Fast scan** – with administrator rights it reads the NTFS file table directly ($MFT) and then follows only the changes; without them, and for other drives, an ordinary scan.
+- **Three views** – tiles, “sun” and a sorted list.
+- **Network drives** – mapped drives are listed in a section of their own and can be scanned like the others.
+- **Servers** – install MaxaScan on another computer in “Server” or “Both” mode, pair once with a 4-digit code and see its drives and warnings from your computer.
+- **Low space warnings** with your own threshold, and a forecast of when a drive will be full.
+- **Search** by name, type, size, date, folder and owner; optionally in your own words with an AI of your choice (your own key; free ones are available).
+- **Who uses how much** – space per Windows user (after a fast scan).
+- **Quarantine** – what you delete is moved aside first and can be put back; every deletion is written in a log.
+- **Quiet automatic updates** – one small check a day; only a file signed by MaxaSoft is installed, with automatic return to the previous version if the new one does not start.
+- English and Bulgarian; the language chosen in the installer becomes the program's language.
+
+## Pairing with a server
+
+1. On the other computer run the setup and choose **Server** or **Both**. At the end it shows its address and a 4-digit code (a new one later: **Pairing code for a laptop**, bottom left).
+2. On your computer: **+ Add server**, type the address and the code, **Pair**.
+
+## Privacy and security
+
+- No telemetry and no account. The update check sends only the program's name and version.
+- AI search is off until you enter a key. Then your question goes to the AI you chose; when you ask about a folder, also its path and the names, sizes and dates in it. File contents are never sent.
+- Pairing: TLS 1.2/1.3 with a certificate on each side; each side accepts only the other's certificate. The code is valid 3 days, for one computer, and is closed after 5 wrong tries. Connections are accepted only from private, VPN and link-local addresses (port 47830).
+- Known limit: the code is short. A computer that pretends to be the server at the very moment of pairing could guess it. Pair on a network you trust.
+- A paired computer can see the file names on the server and move files to its quarantine. Pair only computers you trust.
+
+## How it is built
+
+- `src/MaxaScan.Core` – scanning, index, search, quarantine, warnings, pairing, updates.
+- `src/MaxaScan.App` – the window (WPF). `src/MaxaScan.Service` – the Windows service.
+- `installer/MaxaScan.iss` – the setup; `build.ps1` – tests and setup (.NET 10 SDK, Inno Setup 6 or 7).
+- `tools/proveri-mft.ps1` – compares the fast scan with the ordinary one (administrator).
+
+---
+
+## Български
+
+Безплатна програма с отворен код, която показва какво заема мястото на дисковете, мрежовите устройства и сървърите ви, намира големите и старите файлове и предупреждава, преди мястото да свърши.
+
+- **Лиценз:** MIT · **Издател:** MaxaSoft · подписана със сертификат Certum Open Source Code Signing
+- **Сайт:** https://maxasoft.app
+
+## Възможности
+
+- **Бързо сканиране** – с администраторски права чете направо файловата таблица на NTFS ($MFT) и после следи само промените; без тях и за другите дискове – обикновено сканиране.
+- **Три изгледа** – плочки, „слънце“ и подреден списък.
+- **Мрежови устройства** – мапнатите устройства са в отделен раздел и се сканират като останалите.
+- **Сървъри** – инсталирайте MaxaScan на друг компютър в режим „Сървър“ или „И двете“, сдвоете го веднъж с код от 4 цифри и виждайте дисковете и предупрежденията му от своя компютър.
+- **Предупреждения за малко място** с ваш праг и прогноза кога дискът ще се напълни.
+- **Търсене** по име, тип, размер, дата, папка и собственик; по желание и с ваши думи чрез избран от вас ИИ (с ваш ключ; има и безплатни).
+- **Кой колко заема** – място по потребители на Windows (след бързо сканиране).
+- **Карантина** – изтритото първо се премества встрани и може да се върне; всяко изтриване се записва в дневник.
+- **Тихо автоматично обновяване** – една малка проверка на ден; инсталира се само файл, подписан от MaxaSoft, с автоматично връщане към предишната версия, ако новата не тръгне.
+- Английски и български; езикът, избран в инсталатора, става езикът на програмата.
+
+## Сдвояване със сървър
+
+1. На другия компютър пуснете инсталацията и изберете **Сървър** или **И двете**. Накрая се показват адресът му и код от 4 цифри (нов код по-късно: **Код за сдвояване на лаптоп**, долу вляво).
+2. На своя компютър: **+ Добави сървър**, въведете адреса и кода, **Сдвои**.
+
+## Поверителност и сигурност
+
+- Без телеметрия и без регистрация. При проверката за обновление се изпращат само името и версията на програмата.
+- Търсенето с ИИ е изключено, докато не въведете ключ. След това въпросът отива при избрания ИИ, а при въпрос за папка – и пътят ѝ, имената, размерите и датите в нея. Съдържанието на файловете не се изпраща никога.
+- Сдвояване: TLS 1.2/1.3 със сертификат на всяка страна; всяка приема само сертификата на другата. Кодът важи 3 дни, за един компютър, и се затваря след 5 грешни опита. Приемат се връзки само от частни, VPN и локални адреси (порт 47830).
+- Известно ограничение: кодът е кратък. Компютър, който се представи за сървъра точно в момента на сдвояването, би могъл да го познае. Сдвоявайте в мрежа, на която имате доверие.
+- Сдвоеният компютър вижда имената на файловете на сървъра и може да мести файлове в карантината му. Сдвоявайте само компютри, на които имате доверие.

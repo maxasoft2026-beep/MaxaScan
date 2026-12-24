@@ -15,7 +15,7 @@ public sealed class UserSettings
     public int ThresholdPercent { get; set; } = 10;
     public string? GeminiKeyProtected { get; set; }
     public string GeminiModel { get; set; } = GeminiSearch.DefaultModel;
-    /// <summary>Which AI answers the search questions: gemini, openai, claude or mistral (Ogi, 18.12.2026: a choice of AI).</summary>
+    /// <summary>Which AI answers the search questions: gemini, openai, claude or mistral.</summary>
     public string AiProvider { get; set; } = "gemini";
     /// <summary>Keys of the other AIs, encrypted like the Gemini key; and the model chosen for each.</summary>
     public Dictionary<string, string> AiKeysProtected { get; set; } = new();
@@ -88,7 +88,7 @@ public sealed class UserSettings
 /// AI search: the question in words goes to Gemini and comes back as search filters. Only the question is sent –
 /// never file names, paths or contents; the search itself runs on the index here (rule of 18.12.2026).
 /// </summary>
-/// <summary>The AIs the search can use (Ogi, 18.12.2026: a choice, as many free ones as possible).
+/// <summary>The AIs the search can use.
 /// Each needs the user's own key (Ollama runs on the computer and needs none); only the question is sent.</summary>
 public static class AiSearch
 {

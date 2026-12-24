@@ -9,17 +9,17 @@ namespace MaxaScan.Core.Remote;
 /// Pairing with a one-time code. The code is shown on the managed computer and typed on the managing one.
 /// It never travels over the network: each side sends an HMAC of both certificates' SHA-256 keyed with the code.
 /// So a computer in the middle of the connection (with a certificate of its own) cannot pass the check.
-/// 4 digits (Ogi, 18.12.2026: easy to read out and type). Guessing on the server: 5 tries of 10 000, then the code
+/// 4 digits (easy to read out and type). Guessing on the server: 5 tries of 10 000, then the code
 /// is closed (1 in 2 000). Known limit: a computer that pretends to be the server while the laptop pairs
 /// could try all 10 000 codes against the laptop's proof; that needs an active attack on the local network
 /// at that very moment.
 /// </summary>
 public static class Pairing
 {
-    /// <summary>Digits only (Ogi, 18.12.2026).</summary>
+    /// <summary>Digits only.</summary>
     private const string Alphabet = "0123456789";
     public const int CodeLength = 4;
-    // 3 days (Ogi, 08.12.2026): time to install on the other computer. Closed after 5 wrong tries,
+    // 3 days: time to install on the other computer. Closed after 5 wrong tries,
     // gone after one pairing, can be closed by hand. Kept over a restart.
     public static readonly TimeSpan CodeLifetime = TimeSpan.FromDays(3);
     public const int MaxWrongAttempts = 5;

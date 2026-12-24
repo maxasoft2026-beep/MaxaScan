@@ -155,6 +155,7 @@ public class QuarantineTests
     }
 }
 
+[Collection("ClientStore")]   // they share ClientStore.Directory: one after the other
 public class RemoteTests
 {
     [Fact]
@@ -241,6 +242,7 @@ public class UpdateTests
 /// By hand only: pairs this user's MaxaScan window with a running service.
 /// MAXASCAN_LIVE=host:port:code dotnet test --filter Live
 /// </summary>
+[Collection("ClientStore")]
 public class LiveTests
 {
     [Fact]

@@ -24,6 +24,8 @@ public sealed class ScanEngine : IScanSource, IDisposable
         public OwnerResolver Owners = new();
         public Task? Running;
         public readonly object Lock = new();
+        public int Probing;
+        public DateTime ProbedUtc = DateTime.MinValue;
     }
 
     private readonly Dictionary<string, VolumeState> _volumes = new(StringComparer.OrdinalIgnoreCase);
@@ -78,12 +80,27 @@ public sealed class ScanEngine : IScanSource, IDisposable
             catch (IOException) { }
         }
         ids.AddRange(Settings.ExtraFolders);
-        lock (_volumes) ids.AddRange(_volumes.Keys.Where(k => !ids.Contains(k, StringComparer.OrdinalIgnoreCase)));
+        // Mapped network drives belong to the signed-in user, so only the window has them (not the service).
+        var network = _isServer ? [] : NetworkDrives.List();
+        foreach (var (id, share) in network)
+        {
+            MarkNetwork(StateOf(id), share);
+            ids.Add(id);
+        }
+        // The ones scanned before stay in the list; a network drive only while it is mapped.
+        lock (_volumes) ids.AddRange(_volumes.Where(kv => kv.Value.Info.Network is null && !ids.Contains(kv.Key, StringComparer.OrdinalIgnoreCase)).Select(kv => kv.Key));
         var result = new List<VolumeInfo>();
         foreach (var id in ids.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             var s = StateOf(id);
             var info = s.Info;
+            if (info.Network is not null)
+            {
+                // A server that is off answers after many seconds: asked in the background, the last answer is shown.
+                StartProbe(s);
+                result.Add(Clone(info));
+                continue;
+            }
             try
             {
                 if (Native.GetDiskFreeSpaceExW(info.Root, out var freeToCaller, out var total, out _))
@@ -107,6 +124,56 @@ public sealed class ScanEngine : IScanSource, IDisposable
             result.Add(Clone(info));
         }
         return result;
+    }
+
+    private static void MarkNetwork(VolumeState s, string share)
+    {
+        lock (s.Lock)
+        {
+            if (string.Equals(s.Info.Network, share, StringComparison.OrdinalIgnoreCase)) return;
+            // New here, or the letter points to another share now: what was known about the old one no longer holds.
+            var id = s.Info.Id;
+            s.Info = new VolumeInfo { Id = id, Root = id + "\\", Network = share, Label = share.Length > 0 ? NetworkDrives.NameOf(share) : "", Checking = true };
+            s.Index = null;
+            s.Updater?.Dispose();
+            s.Updater = null;
+            s.ProbedUtc = DateTime.MinValue;
+        }
+    }
+
+    /// <summary>Asks a network drive for its space, at most every 25 seconds and never on the caller's thread.</summary>
+    private void StartProbe(VolumeState s)
+    {
+        if (DateTime.UtcNow - s.ProbedUtc < TimeSpan.FromSeconds(25) || Interlocked.Exchange(ref s.Probing, 1) == 1) return;
+        var info = s.Info;
+        _ = Task.Factory.StartNew(() =>
+        {
+            try
+            {
+                // The letter first; a window running as administrator does not see it and uses the share itself.
+                var roots = new List<string> { info.Id + "\\" };
+                if (info.Network is { Length: > 0 } share) roots.Add(share + "\\");
+                var online = false;
+                foreach (var root in roots)
+                {
+                    if (!Native.GetDiskFreeSpaceExW(root, out var free, out var total, out _)) continue;
+                    online = true;
+                    info.Total = (long)total;
+                    info.Free = (long)free;
+                    lock (s.Lock) if (s.Index is null && s.Running is not { IsCompleted: false }) info.Root = root;
+                    if (info.FileSystem.Length == 0) info.FileSystem = Native.FileSystemOf(root);
+                    break;
+                }
+                info.Offline = !online;
+            }
+            catch (Exception ex) { _log?.Invoke($"{info.Id}: {ex.Message}"); }
+            finally
+            {
+                info.Checking = false;
+                s.ProbedUtc = DateTime.UtcNow;
+                Interlocked.Exchange(ref s.Probing, 0);
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     private static VolumeInfo Clone(VolumeInfo v) => (VolumeInfo)typeof(VolumeInfo).GetMethod("MemberwiseClone", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(v, null)!;
@@ -138,7 +205,9 @@ public sealed class ScanEngine : IScanSource, IDisposable
             var root = s.Info.Root;
             FileIndex index;
             UsnUpdater? updater = null;
-            var letter = root.Length >= 2 && root[1] == ':' ? root[0] : '\0';
+            var network = s.Info.Network is not null;
+            if (network && !Directory.Exists(root)) throw new IOException("network-offline");
+            var letter = !network && root.Length >= 2 && root[1] == ':' ? root[0] : '\0';
             if (letter != '\0' && MftScanner.CanUse(letter, out _))
             {
                 try
@@ -164,6 +233,8 @@ public sealed class ScanEngine : IScanSource, IDisposable
                 }
             }
             else index = WalkScanner.Scan(root, p => s.Info.Progress = p, ct);
+            // The connection was lost on the way: half a scan must not look like a smaller drive.
+            if (network && !Directory.Exists(root)) throw new IOException("network-offline");
 
             lock (s.Lock)
             {
@@ -200,7 +271,9 @@ public sealed class ScanEngine : IScanSource, IDisposable
     /// <summary>Reads the changes since the last look (fast-scan drives); a full scan if the journal cannot tell.</summary>
     public void Refresh(string volume)
     {
-        var s = StateOf(volume);
+        // Only for drives known already (the root of a share is not a drive of its own).
+        VolumeState? s;
+        lock (_volumes) if (!_volumes.TryGetValue(volume, out s)) return;
         if (s.Running is { IsCompleted: false }) return;
         int changed;
         lock (s.Lock)
@@ -255,6 +328,8 @@ public sealed class ScanEngine : IScanSource, IDisposable
         Task.Run(() =>
         {
             var s = StateOf(volume);
+            // Recycle bins, shadow copies and Windows' own files are on the server's side and cannot be seen from here.
+            if (s.Info.Network is not null) return new List<HiddenItem>();
             FileIndex? ix;
             lock (s.Lock) ix = s.Index;
             lock (s.Lock) return HiddenSpace.Measure(ix, s.Info.Root);

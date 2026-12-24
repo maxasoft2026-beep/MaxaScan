@@ -216,7 +216,7 @@ begin
   Data := ExpandConstant('{commonappdata}\MaxaScan');
   ForceDirectories(Data);
   // Only SYSTEM and Administrators: set on the folder itself, then every file inside takes the folder's rights.
-  // (With /T on the first command the files that existed lost all their rights on an update – 0.1.6 on the server.)
+  // (With /T on the first command the files that existed lost all their rights on an update.)
   RunHidden(ExpandConstant('{sys}\icacls.exe'), '"' + Data + '" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /C /Q');
   RunHidden(ExpandConstant('{sys}\icacls.exe'), '"' + Data + '\*" /reset /T /C /Q');
 
