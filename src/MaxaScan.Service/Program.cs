@@ -107,12 +107,12 @@ sealed class Worker(Options options, ILogger<Worker> logger) : BackgroundService
             }
             catch (Exception ex) { Log("tick: " + ex.Message); }
             // The new version started well: the update helper waits for this mark before it gives up the old one.
-            if (!healthy && DateTime.UtcNow - started > TimeSpan.FromSeconds(60))
+            if (!healthy && DateTime.UtcNow - started >= Updater.HealthyAfter)
             {
                 healthy = true;
                 Updater.MarkHealthy(options.DataDir);
             }
-            try { await Task.Delay(TimeSpan.FromMinutes(serving && engine.Volumes().Any(v => v.State == "scanning") ? 1 : 10), ct); }
+            try { await Task.Delay(Updater.ServiceStep(healthy, serving && engine.Volumes().Any(v => v.State == "scanning")), ct); }
             catch (OperationCanceledException) { }
         }
         await listen;

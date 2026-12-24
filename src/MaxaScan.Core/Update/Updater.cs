@@ -23,6 +23,18 @@ public sealed class Updater
     /// <summary>Set by the window ("Check for updates"): the service looks for a new version now.</summary>
     public const string CheckNowEvent = @"Global\MaxaScan.CheckNow";
 
+    /// <summary>A service that has run this long started well and says so.</summary>
+    public static readonly TimeSpan HealthyAfter = TimeSpan.FromSeconds(60);
+    /// <summary>How long the update helper waits for that word before it installs the previous version again.</summary>
+    public static readonly TimeSpan WaitForHealthy = TimeSpan.FromMinutes(5);
+
+    /// <summary>
+    /// Pause between two steps of the service. Short until it has said that it started well: until 0.2.2 a computer in
+    /// Normal mode slept 10 minutes first, and the helper took back every update after 3.
+    /// </summary>
+    public static TimeSpan ServiceStep(bool healthy, bool scanning) =>
+        !healthy ? TimeSpan.FromSeconds(20) : TimeSpan.FromMinutes(scanning ? 1 : 10);
+
     private readonly string _dataDir;
     private readonly string _app;
     private readonly Action<string>? _log;
@@ -240,7 +252,7 @@ public sealed class Updater
 
     /// <summary>
     /// Runs the installer quietly through a helper script that outlives this process. The script installs,
-    /// waits up to 3 minutes for health-&lt;version&gt;.ok and otherwise installs the previous version again.
+    /// waits up to 5 minutes for health-&lt;version&gt;.ok and otherwise installs the previous version again.
     /// </summary>
     public void Apply(string setup, string version)
     {
@@ -269,7 +281,7 @@ public sealed class Updater
         script.AppendLine($"$p = Start-Process -FilePath '{setup.Replace("'", "''")}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NOCANCEL','/UPDATE=1' -Wait -PassThru");
         script.AppendLine("L ('Installer exit code ' + $p.ExitCode)");
         script.AppendLine("$ok = $false");
-        script.AppendLine($"for ($i = 0; $i -lt 36; $i++) {{ if (Test-Path -LiteralPath '{mark.Replace("'", "''")}') {{ $ok = $true; break }}; Start-Sleep -Seconds 5 }}");
+        script.AppendLine($"for ($i = 0; $i -lt {(int)WaitForHealthy.TotalSeconds / 5}; $i++) {{ if (Test-Path -LiteralPath '{mark.Replace("'", "''")}') {{ $ok = $true; break }}; Start-Sleep -Seconds 5 }}");
         script.AppendLine($"if ($ok) {{ L 'Version {version} started well' }}");
         if (previous is not null)
         {

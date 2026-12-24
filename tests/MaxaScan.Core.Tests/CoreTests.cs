@@ -229,6 +229,16 @@ public class UpdateTests
         Assert.False(Updater.IsNewer("garbage", "0.1.0"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Service_says_it_started_well_long_before_the_helper_gives_up(bool scanning)
+    {
+        var t = TimeSpan.Zero;
+        while (t < Updater.HealthyAfter) t += Updater.ServiceStep(healthy: false, scanning);
+        Assert.True(t <= TimeSpan.FromMinutes(2) && t < Updater.WaitForHealthy, t.ToString());
+    }
+
     [Fact]
     public void Unsigned_file_is_not_accepted()
     {
