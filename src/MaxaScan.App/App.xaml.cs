@@ -35,7 +35,8 @@ public partial class App : Application
             return;
         }
         // Tells the updater that MaxaScan is in use now (it waits until the window is closed).
-        try { _windowOpen = new Mutex(false, Updater.WindowOpenMutex); } catch { }
+        // Not when it starts hidden with Windows: until 0.2.1 it did, and the quiet update waited for ever.
+        if (!args.Contains("--tray")) TakeWindowOpen();
 
         DispatcherUnhandledException += (_, ex) =>
         {
