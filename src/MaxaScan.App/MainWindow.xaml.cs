@@ -41,6 +41,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(1.5) };
     private DateTime _nextInfo = DateTime.MinValue;
     private DateTime _nextAlerts = DateTime.UtcNow.AddSeconds(5);
+    private DateTime _nextPurge = DateTime.UtcNow.AddMinutes(1);
     private string? _lastState;
     private string _cloudSig = "";
     private bool _loadingView;
@@ -700,6 +701,16 @@ public partial class MainWindow : Window
                 else if (v?.Cloud is not null && CloudSignature(v) != _cloudSig) ShowCloud(v);
                 _lastState = v?.State;
                 UpdateTitle();
+            }
+            // What is deleted in this window has its own quarantine; the service looks only after the server's one.
+            if (DateTime.UtcNow >= _nextPurge)
+            {
+                _nextPurge = DateTime.UtcNow.AddHours(6);
+                _ = Task.Run(() =>
+                {
+                    try { if (_local.Quarantine.Purge() is > 0 and var n) App.Log($"quarantine: {n} expired, deleted for good"); }
+                    catch (Exception ex) { App.Log("quarantine: " + ex.Message); }
+                });
             }
             if (DateTime.UtcNow >= _nextAlerts)
             {

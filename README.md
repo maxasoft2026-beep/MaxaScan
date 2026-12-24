@@ -16,7 +16,7 @@ Free, open-source disk space viewer for Windows. See what fills your drives, you
 - **Low space warnings** with your own threshold, and a forecast of when a drive will be full.
 - **Search** by name, type, size, date, folder and owner; optionally in your own words with an AI of your choice (your own key; free ones are available).
 - **Who uses how much** – space per Windows user (after a fast scan).
-- **Quarantine** – what you delete is moved aside first and can be put back; every deletion is written in a log.
+- **Quarantine** – what you delete is moved aside first and can be put back for 30 days, then it is deleted for good; every deletion is written in a log.
 - **Quiet automatic updates** – one small check a day; only a file signed by MaxaSoft is installed, with automatic return to the previous version if the new one does not start.
 - English and Bulgarian; the language chosen in the installer becomes the program's language.
 
@@ -58,7 +58,7 @@ Free, open-source disk space viewer for Windows. See what fills your drives, you
 - **Предупреждения за малко място** с ваш праг и прогноза кога дискът ще се напълни.
 - **Търсене** по име, тип, размер, дата, папка и собственик; по желание и с ваши думи чрез избран от вас ИИ (с ваш ключ; има и безплатни).
 - **Кой колко заема** – място по потребители на Windows (след бързо сканиране).
-- **Карантина** – изтритото първо се премества встрани и може да се върне; всяко изтриване се записва в дневник.
+- **Карантина** – изтритото първо се премества встрани и може да се върне до 30 дни, после се изтрива окончателно; всяко изтриване се записва в дневник.
 - **Тихо автоматично обновяване** – една малка проверка на ден; инсталира се само файл, подписан от MaxaSoft, с автоматично връщане към предишната версия, ако новата не тръгне.
 - Английски и български; езикът, избран в инсталатора, става езикът на програмата.
 

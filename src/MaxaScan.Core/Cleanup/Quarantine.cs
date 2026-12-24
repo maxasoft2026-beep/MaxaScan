@@ -75,6 +75,7 @@ public sealed class Quarantine
         {
             var list = JsonStore.LoadOrNew<List<QuarantineItem>>(ListFile);
             var item = list.FirstOrDefault(i => i.Id == id) ?? throw new InvalidOperationException("Not in quarantine");
+            if (_purging.Contains(id)) throw new InvalidOperationException("Not in quarantine");
             var target = item.OriginalPath;
             if (File.Exists(target) || Directory.Exists(target))
             {
@@ -91,30 +92,81 @@ public sealed class Quarantine
         }
     }
 
-    /// <summary>Deletes for good what has been in quarantine longer than its time.</summary>
+    private readonly HashSet<string> _purging = new();
+
+    /// <summary>
+    /// Deletes for good what has been in quarantine longer than its time. The files are deleted without holding the
+    /// lock (a big folder or a slow network drive must not stop the window). What cannot be deleted now – a drive that
+    /// is not connected, a file in use – stays in the list and is tried again the next time.
+    /// </summary>
     public int Purge(DateTime? now = null, string by = "MaxaScan")
     {
         var t = now ?? DateTime.UtcNow;
-        var purged = 0;
+        List<QuarantineItem> expired;
         lock (_lock)
         {
-            var list = JsonStore.LoadOrNew<List<QuarantineItem>>(ListFile);
-            foreach (var item in list.Where(i => i.ExpiresUtc <= t).ToList())
+            expired = JsonStore.LoadOrNew<List<QuarantineItem>>(ListFile).Where(i => i.ExpiresUtc <= t && _purging.Add(i.Id)).ToList();
+        }
+        var purged = 0;
+        foreach (var item in expired)
+        {
+            var gone = false;
+            try { gone = DeleteStored(item); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+            lock (_lock)
             {
-                try
-                {
-                    if (item.IsDir && Directory.Exists(item.StoredPath)) Directory.Delete(item.StoredPath, true);
-                    else if (File.Exists(item.StoredPath)) File.Delete(item.StoredPath);
-                    TryDeleteEmpty(Path.GetDirectoryName(item.StoredPath)!);
-                    list.Remove(item);
-                    Log("purge", item.OriginalPath, item.Size, by);
-                    purged++;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                _purging.Remove(item.Id);
+                if (!gone) continue;
+                var list = JsonStore.LoadOrNew<List<QuarantineItem>>(ListFile);
+                if (list.RemoveAll(i => i.Id == item.Id) == 0) continue;
+                JsonStore.Save(ListFile, list);
+                Log("purge", item.OriginalPath, item.Size, by);
+                purged++;
             }
-            if (purged > 0) JsonStore.Save(ListFile, list);
         }
         return purged;
+    }
+
+    /// <summary>True when the stored file or folder is no longer there.</summary>
+    private static bool DeleteStored(QuarantineItem item)
+    {
+        // Only ever inside a quarantine folder, whatever the list says.
+        var path = Path.GetFullPath(item.StoredPath);
+        if (!path.Contains("\\" + FolderName + "\\", StringComparison.OrdinalIgnoreCase)) return false;
+        // The drive is not connected now: the file is still there, only out of reach.
+        if (Path.GetPathRoot(path) is not { Length: > 0 } root || !Directory.Exists(root)) return false;
+        if (Directory.Exists(path))
+        {
+            // The deleted "folder" may itself be a link.
+            var dir = new DirectoryInfo(path);
+            if ((dir.Attributes & FileAttributes.ReparsePoint) != 0) Directory.Delete(path, false); else DeleteTree(dir);
+        }
+        else if (File.Exists(path))
+        {
+            File.SetAttributes(path, FileAttributes.Normal);
+            File.Delete(path);
+        }
+        if (Directory.Exists(path) || File.Exists(path) || !Directory.Exists(root)) return false;
+        var holder = Path.GetDirectoryName(path)!;
+        TryDeleteEmpty(holder);
+        TryDeleteEmpty(Path.GetDirectoryName(holder)!);
+        return true;
+    }
+
+    /// <summary>
+    /// Deletes a folder with everything in it, read-only files too. A link to another folder is only taken away –
+    /// what is behind it is never touched (Directory.Delete stops with an error at such links).
+    /// </summary>
+    private static void DeleteTree(DirectoryInfo dir)
+    {
+        foreach (var e in dir.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }))
+        {
+            if (e is DirectoryInfo sub && (e.Attributes & FileAttributes.ReparsePoint) == 0) { DeleteTree(sub); continue; }
+            if ((e.Attributes & FileAttributes.ReadOnly) != 0) e.Attributes &= ~FileAttributes.ReadOnly;
+            if (e is DirectoryInfo) Directory.Delete(e.FullName, false); else e.Delete();
+        }
+        if ((dir.Attributes & FileAttributes.ReadOnly) != 0) dir.Attributes &= ~FileAttributes.ReadOnly;
+        Directory.Delete(dir.FullName, false);
     }
 
     public List<DeleteLogEntry> LogEntries(int max = 1000)
