@@ -11,6 +11,8 @@
   </PropertyGroup>
   <ItemGroup>
     <Resource Include="..\..\installer\maxascan.ico" Link="maxascan.ico" />
+    <Resource Include="..\..\installer\maxasoft-logo-128.png" Link="maxasoft-logo-128.png" />
+    <EmbeddedResource Include="i18n\*.json" LogicalName="i18n.%(Filename).json" WithCulture="false" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\MaxaScan.Core\MaxaScan.Core.csproj" />

@@ -20,35 +20,40 @@
                 </Border>
                 <TextBlock Text="MaxaScan" FontWeight="SemiBold" FontSize="14" Margin="10,0,0,0" VerticalAlignment="Center"/>
                 <TextBlock x:Name="TitleWhere" Foreground="{StaticResource Muted}" Margin="10,0,0,0" VerticalAlignment="Center"/>
-                <Button x:Name="LangButton" DockPanel.Dock="Right" Content="BG / EN" Height="28" Padding="10,0" Click="Lang_Click"/>
+                <ComboBox x:Name="LangBox" DockPanel.Dock="Right" Width="168" Height="28" VerticalAlignment="Center" DisplayMemberPath="Value" SelectedValuePath="Key" SelectionChanged="Lang_Changed"/>
                 <TextBlock x:Name="TitleScan" DockPanel.Dock="Right" Foreground="{StaticResource Muted}" Margin="0,0,14,0" VerticalAlignment="Center" HorizontalAlignment="Right"/>
             </DockPanel>
         </Border>
 
-        <!-- Toolbar -->
-        <Border DockPanel.Dock="Top" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Height="60">
-            <DockPanel Margin="16,0" LastChildFill="False">
-                <Button x:Name="ScanButton" Style="{StaticResource Primary}" Click="Scan_Click" Margin="0,0,8,0" MinWidth="110"/>
-                <Button x:Name="GrewButton" Click="Grew_Click" Margin="0,0,8,0"/>
-                <Button x:Name="OwnersButton" Click="Owners_Click" Margin="0,0,8,0"/>
-                <Button x:Name="CleanButton" Click="Clean_Click" Margin="0,0,8,0"/>
-                <Button x:Name="QuarantineButton" Click="Quarantine_Click" Margin="0,0,8,0"/>
-                <Button x:Name="SettingsButton" DockPanel.Dock="Right" Width="36" Padding="0" Click="Settings_Click" FontFamily="Segoe MDL2 Assets" Content="&#xE713;" FontSize="15"/>
-                <Border DockPanel.Dock="Right" Width="260" Height="36" CornerRadius="8" Background="{StaticResource Btn}" BorderBrush="{StaticResource Edge}" BorderThickness="1" Margin="12,0,8,0">
-                    <Grid>
-                        <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
-                        <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Margin="30,0,6,0" VerticalContentAlignment="Center" KeyDown="SearchBox_KeyDown"/>
-                        <TextBlock x:Name="SearchHint" IsHitTestVisible="False" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="36,0,0,0"/>
-                    </Grid>
-                </Border>
-                <Border DockPanel.Dock="Right" CornerRadius="8" BorderBrush="{StaticResource Edge}" BorderThickness="1" ClipToBounds="True" VerticalAlignment="Center">
-                    <StackPanel Orientation="Horizontal">
-                        <ToggleButton x:Name="ViewTiles" Style="{StaticResource Seg}" Click="View_Click" Tag="tiles"/>
-                        <ToggleButton x:Name="ViewSun" Style="{StaticResource Seg}" Click="View_Click" Tag="sun"/>
-                        <ToggleButton x:Name="ViewList" Style="{StaticResource Seg}" Click="View_Click" Tag="list"/>
-                    </StackPanel>
-                </Border>
-            </DockPanel>
+        <!-- Toolbar: one row; when the words of a language do not fit, the views and the search go to a second row -->
+        <Border DockPanel.Dock="Top" Background="{StaticResource Bg}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="16,6">
+            <Grid x:Name="Toolbar" SizeChanged="Toolbar_SizeChanged">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                <StackPanel x:Name="ToolsLeft" Orientation="Horizontal" HorizontalAlignment="Left" Height="48">
+                    <Button x:Name="ScanButton" Style="{StaticResource Primary}" Click="Scan_Click" Margin="0,0,8,0" MinWidth="110"/>
+                    <Button x:Name="GrewButton" Click="Grew_Click" Margin="0,0,8,0"/>
+                    <Button x:Name="OwnersButton" Click="Owners_Click" Margin="0,0,8,0"/>
+                    <Button x:Name="CleanButton" Click="Clean_Click" Margin="0,0,8,0"/>
+                    <Button x:Name="QuarantineButton" Click="Quarantine_Click" Margin="0,0,8,0"/>
+                </StackPanel>
+                <StackPanel x:Name="ToolsRight" Orientation="Horizontal" HorizontalAlignment="Right" Height="48">
+                    <Border CornerRadius="8" BorderBrush="{StaticResource Edge}" BorderThickness="1" ClipToBounds="True" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <ToggleButton x:Name="ViewTiles" Style="{StaticResource Seg}" Click="View_Click" Tag="tiles"/>
+                            <ToggleButton x:Name="ViewSun" Style="{StaticResource Seg}" Click="View_Click" Tag="sun"/>
+                            <ToggleButton x:Name="ViewList" Style="{StaticResource Seg}" Click="View_Click" Tag="list"/>
+                        </StackPanel>
+                    </Border>
+                    <Border Width="260" Height="36" CornerRadius="8" Background="{StaticResource Btn}" BorderBrush="{StaticResource Edge}" BorderThickness="1" Margin="12,0,8,0">
+                        <Grid>
+                            <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="10,0,0,0"/>
+                            <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Margin="30,0,6,0" VerticalContentAlignment="Center" KeyDown="SearchBox_KeyDown"/>
+                            <TextBlock x:Name="SearchHint" IsHitTestVisible="False" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="36,0,0,0"/>
+                        </Grid>
+                    </Border>
+                    <Button x:Name="SettingsButton" Width="36" Padding="0" Click="Settings_Click" FontFamily="Segoe MDL2 Assets" Content="&#xE713;" FontSize="15"/>
+                </StackPanel>
+            </Grid>
         </Border>
 
         <!-- Status line -->
@@ -88,7 +93,7 @@
                     <StackPanel x:Name="TypesPanel" Margin="0,8,0,0"/>
                     <Border x:Name="FreeBox" Margin="0,22,0,0" Padding="14" CornerRadius="10" Background="#152033" BorderBrush="#24406E" BorderThickness="1" Cursor="Hand" MouseLeftButtonUp="FreeBox_Click">
                         <StackPanel>
-                            <TextBlock x:Name="FreeTitle" FontWeight="SemiBold" FontSize="15"/>
+                            <TextBlock x:Name="FreeTitle" FontWeight="SemiBold" FontSize="15" TextWrapping="Wrap"/>
                             <TextBlock x:Name="FreeText" Foreground="{StaticResource Muted}" FontSize="12" TextWrapping="Wrap" Margin="0,4,0,0"/>
                         </StackPanel>
                     </Border>

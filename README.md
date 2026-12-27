@@ -18,7 +18,8 @@ Free, open-source disk space viewer for Windows. See what fills your drives, you
 - **Who uses how much** – space per Windows user (after a fast scan).
 - **Quarantine** – what you delete is moved aside first and can be put back for 30 days, then it is deleted for good; every deletion is written in a log.
 - **Quiet automatic updates** – one small check a day; only a file signed by MaxaSoft is installed, with automatic return to the previous version if the new one does not start.
-- English and Bulgarian; the language chosen in the installer becomes the program's language.
+- **21 languages** – the installer suggests the language of Windows, and the language chosen there becomes the program's language.
+- **Clean removal** – the uninstaller closes the program first and leaves nothing behind; it asks whether to delete the saved data and the quarantine too (a silent removal keeps them).
 
 ## Pairing with a server
 
@@ -60,7 +61,8 @@ Free, open-source disk space viewer for Windows. See what fills your drives, you
 - **Кой колко заема** – място по потребители на Windows (след бързо сканиране).
 - **Карантина** – изтритото първо се премества встрани и може да се върне до 30 дни, после се изтрива окончателно; всяко изтриване се записва в дневник.
 - **Тихо автоматично обновяване** – една малка проверка на ден; инсталира се само файл, подписан от MaxaSoft, с автоматично връщане към предишната версия, ако новата не тръгне.
-- Английски и български; езикът, избран в инсталатора, става езикът на програмата.
+- **21 езика** – инсталаторът предлага езика на Windows, а избраният там език става езикът на програмата.
+- **Чисто махане** – деинсталаторът първо затваря програмата и не оставя нищо след себе си; пита дали да изтрие и запазените данни и карантината (при тихо махане те остават).
 
 ## Сдвояване със сървър
 

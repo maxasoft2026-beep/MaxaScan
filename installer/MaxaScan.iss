@@ -1,5 +1,5 @@
-; MaxaScan installer (Inno Setup). Built by build.ps1:
-;   ISCC.exe /DAppVersion=0.1.0 /DDistDir=..\dist\MaxaScan /O..\dist installer\MaxaScan.iss
+﻿; MaxaScan installer (Inno Setup). Built by build.ps1:
+;   ISCC.exe /DAppVersion=0.1.0 /DDistDir=..\dist\MaxaScan /DLangFile=..\dist\languages.iss /O..\dist installer\MaxaScan.iss
 ; Mode chosen here: Normal (window), Server (background service that scans and answers paired laptops) or Both.
 ; The service is always installed: in Normal mode it only keeps MaxaScan up to date, quietly.
 ; Silent update (from the service): MaxaScan-Setup.exe /VERYSILENT /UPDATE=1 – keeps the mode and settings.
@@ -17,9 +17,10 @@ AppId={{B2E7D4A1-6C3F-4F59-8E2A-71D05C9A3F62}
 AppName=MaxaScan
 AppVersion={#AppVersion}
 AppVerName=MaxaScan {#AppVersion}
-AppPublisher=Maxa Soft
+AppPublisher=MaxaSoft
 AppPublisherURL=https://maxasoft.app
 VersionInfoVersion={#AppVersion}
+VersionInfoDescription=MaxaScan Setup
 DefaultDirName={autopf}\MaxaScan
 DefaultGroupName=MaxaScan
 DisableProgramGroupPage=yes
@@ -33,35 +34,21 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 ShowLanguageDialog=yes
+; The language of Windows is offered first; English when it is not one of the 21. An update keeps the chosen one.
+LanguageDetectionMethod=uilanguage
+WizardSmallImageFile=maxasoft-logo-128.png
 CloseApplications=yes
 SetupIconFile=maxascan.ico
 UninstallDisplayIcon={app}\MaxaScan.exe
 UninstallDisplayName=MaxaScan
+#ifdef Sign
+SignTool=sign
+SignedUninstaller=yes
+#endif
 
-[Languages]
-; English first (default), Bulgarian as a choice. The language chosen here becomes the program's language.
-Name: "en"; MessagesFile: "compiler:Default.isl"
-Name: "bg"; MessagesFile: "compiler:Languages\Bulgarian.isl"
-
-[CustomMessages]
-en.NeedDotNet=MaxaScan needs the Microsoft .NET 10 Desktop Runtime (x64), which is not installed on this computer.%n%nOpen the Microsoft download page now? Install „.NET Desktop Runtime 10“ (x64) and then run this setup again.
-bg.NeedDotNet=MaxaScan има нужда от Microsoft .NET 10 Desktop Runtime (x64), който не е инсталиран на този компютър.%n%nДа отворя ли страницата на Microsoft за изтегляне? Инсталирайте „.NET Desktop Runtime 10“ (x64) и пуснете тази инсталация отново.
-en.ModeTitle=How will this computer use MaxaScan?
-bg.ModeTitle=Как този компютър ще ползва MaxaScan?
-en.ModeSub=It can be changed later by running this setup again.
-bg.ModeSub=Може да се смени по-късно, като пуснете инсталацията отново.
-en.ModeNormal=Normal – the window: see what takes the space on this computer and on paired servers
-bg.ModeNormal=Обикновен – с прозорец: вижте какво заема мястото на този компютър и на сдвоените сървъри
-en.ModeServer=Server – a quiet background service: scans the drives, warns about low space and answers paired laptops (no window needed)
-bg.ModeServer=Сървър – тиха фонова услуга: сканира дисковете, предупреждава за малко място и отговаря на сдвоените лаптопи (без прозорец)
-en.ModeBoth=Both – the window and the server service on this computer
-bg.ModeBoth=И двете – прозорецът и сървърната услуга на този компютър
-en.ServiceFailed=The MaxaScan service could not be registered or started (code %1).
-bg.ServiceFailed=Услугата MaxaScan не можа да се регистрира или пусне (код %1).
-en.PairCode=This computer is now a MaxaScan server.%n%nPairing code for a laptop: %1%nAddress of this computer: %2%nPort: %3%n%nOn the laptop: MaxaScan → „+ Add server“ → type the address and the code. The code is valid 3 days and for one laptop; a new one: MaxaScan → Settings → „Pairing code“.
-bg.PairCode=Този компютър вече е сървър на MaxaScan.%n%nКод за сдвояване на лаптоп: %1%nАдрес на този компютър: %2%nПорт: %3%n%nНа лаптопа: MaxaScan → „+ Добави сървър“ → въведете адреса и кода. Кодът важи 3 дни и за един лаптоп; нов код: MaxaScan → Настройки → „Код за сдвояване“.
-en.StartApp=Open MaxaScan
-bg.StartApp=Отвори MaxaScan
+; The 21 languages and the texts: made by build.ps1 from src\MaxaScan.App\i18n (English first – the fallback).
+; The language chosen here becomes the program's language.
+#include LangFile
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Check: WantsWindow
@@ -81,10 +68,9 @@ Name: "{autodesktop}\MaxaScan"; Filename: "{app}\MaxaScan.exe"; Tasks: desktopic
 [Run]
 Filename: "{app}\MaxaScan.exe"; Description: "{cm:StartApp}"; Flags: postinstall nowait skipifsilent shellexec; Check: WantsWindow
 
-[UninstallRun]
-Filename: "{app}\MaxaScan.Service.exe"; Parameters: "--uninstall"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveService"
-Filename: "{sys}\schtasks.exe"; Parameters: "/Delete /TN ""MaxaScan\Tray"" /F"; Flags: runhidden waituntilterminated; RunOnceId: "RemoveTask"
-Filename: "{sys}\taskkill.exe"; Parameters: "/F /IM MaxaScan.exe"; Flags: runhidden waituntilterminated; RunOnceId: "CloseWindows"
+[UninstallDelete]
+Type: files; Name: "{app}\install.json"
+Type: dirifempty; Name: "{app}"
 
 [Code]
 var
@@ -210,6 +196,7 @@ begin
   if CurStep <> ssPostInstall then Exit;
   M := ChosenMode;
   Lang := ActiveLanguage;
+  StringChangeEx(Lang, '_', '-', True);
   SaveStringToFile(ExpandConstant('{app}\install.json'), '{ "Mode": "' + M + '", "Language": "' + Lang + '" }', False);
 
   // Service data: only SYSTEM and administrators (pairing data, the server's key, the scan of every drive).
@@ -246,4 +233,92 @@ begin
       SuppressibleMsgBox(FmtMessage(CustomMessage('PairCode'), [Lines[0], Lines[1], Lines[2]]), mbInformation, MB_OK, IDOK);
     DeleteFile(CodeFile);
   end;
+end;
+
+// ---- Uninstall: nothing may stay behind – the window, the icon by the clock, the service, the task, the firewall rule ----
+
+// The running windows from our folder. With Stop they are ended by force. Copies from elsewhere are not touched.
+function Running(const Stop: Boolean): Integer;
+var
+  Wmi, List, P: Variant;
+  I: Integer;
+begin
+  Result := 0;
+  try
+    Wmi := CreateOleObject('WbemScripting.SWbemLocator');
+    Wmi := Wmi.ConnectServer('.', 'root\cimv2');
+    List := Wmi.ExecQuery('SELECT * FROM Win32_Process WHERE Name = ''MaxaScan.exe''');
+    for I := 0 to List.Count - 1 do begin
+      P := List.ItemIndex(I);
+      if not VarIsNull(P.ExecutablePath) then
+        if CompareText(P.ExecutablePath, ExpandConstant('{app}\MaxaScan.exe')) = 0 then begin
+          Result := Result + 1;
+          if Stop then P.Terminate();
+        end;
+    end;
+  except
+    Log('Running: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure CloseWindows;
+var
+  Code, I: Integer;
+begin
+  if Running(False) = 0 then Exit;
+  Exec(ExpandConstant('{app}\MaxaScan.exe'), '--end', '', SW_HIDE, ewNoWait, Code);
+  for I := 1 to 20 do begin
+    Sleep(500);
+    if Running(False) = 0 then Break;
+  end;
+  if Running(True) > 0 then begin
+    Log('Window stopped by force');
+    Sleep(1500);
+  end;
+end;
+
+procedure RemoveTask;
+var
+  Scheduler, Folder: Variant;
+begin
+  try
+    Scheduler := CreateOleObject('Schedule.Service');
+    Scheduler.Connect();
+    Folder := Scheduler.GetFolder('\MaxaScan');
+    Folder.DeleteTask('Tray', 0);
+    Folder := Scheduler.GetFolder('\');
+    Folder.DeleteFolder('MaxaScan', 0);
+  except
+    Log('RemoveTask: ' + GetExceptionMessage);
+  end;
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Service, Info, Clean: String;
+  Lines: TArrayOfString;
+begin
+  if CurUninstallStep <> usUninstall then Exit;
+  Service := ExpandConstant('{app}\MaxaScan.Service.exe');
+  CloseWindows;
+  RemoveTask;
+  if RunHidden(Service, '--uninstall') <> 0 then begin
+    // .NET may already be gone: the same with the tools of Windows.
+    RunHidden(ExpandConstant('{sys}\sc.exe'), 'stop MaxaScan');
+    Sleep(3000);
+    RunHidden(ExpandConstant('{sys}\sc.exe'), 'delete MaxaScan');
+    RunHidden(ExpandConstant('{sys}\netsh.exe'), 'advfirewall firewall delete rule name="MaxaScan"');
+  end;
+  // Logs and update files always go. The saved data and the files in quarantine – only after a yes; quietly they stay.
+  Clean := '--clean';
+  Info := ExpandConstant('{tmp}\data.txt');
+  RunHidden(Service, '--data-info "' + Info + '"');
+  if not UninstallSilent and LoadStringsFromFile(Info, Lines) and (GetArrayLength(Lines) >= 3) and (Lines[0] = '1') then
+    if SuppressibleMsgBox(CustomMessage('Data'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then begin
+      Clean := Clean + ' data';
+      if Lines[1] <> '0' then
+        if SuppressibleMsgBox(FmtMessage(CustomMessage('Quarantine'), [Lines[1], Lines[2]]), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
+          Clean := Clean + ' quarantine';
+    end;
+  RunHidden(Service, Clean);
 end;

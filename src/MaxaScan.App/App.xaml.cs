@@ -21,11 +21,20 @@ public partial class App : Application
     private readonly List<ToastWindow> _toasts = new();
     private readonly DateTime _started = DateTime.UtcNow;
     private bool _exiting;
+    private const string EndEvent = @"Local\MaxaScan.End";
+    private EventWaitHandle? _end;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
         var args = e.Args;
+        // --end (the uninstaller): the running copies of this user close by themselves, as with „Exit“ in the tray.
+        if (args.Contains("--end"))
+        {
+            try { using var end = EventWaitHandle.OpenExisting(EndEvent); end.Set(); } catch { }
+            Shutdown();
+            return;
+        }
         // One window per user; a second start brings the first one forward.
         _single = new Mutex(true, @"Local\MaxaScan.App", out var first);
         if (!first && !args.Contains("--elevated"))
@@ -46,11 +55,14 @@ public partial class App : Application
         };
 
         var settings = UserSettings.Load();
-        if (settings.Language is null)
+        // The language chosen in the installer becomes the program's language; without it – the language of Windows.
+        // A later choice in the program stays until the installer is run again with another language.
+        var install = JsonStore.LoadOrNew<InstallInfo>(Path.Combine(AppContext.BaseDirectory, "install.json")).Language;
+        if (settings.Language is null || settings.InstallLanguage is not null && install is { Length: > 0 } && install != settings.InstallLanguage)
+            settings.Language = install is { Length: > 0 } ? install : Loc.Nearest(System.Globalization.CultureInfo.CurrentUICulture);
+        if (settings.InstallLanguage != install)
         {
-            // The language chosen in the installer becomes the program's language; English otherwise.
-            var install = JsonStore.LoadOrNew<InstallInfo>(Path.Combine(AppContext.BaseDirectory, "install.json"));
-            settings.Language = install.Language is "bg" ? "bg" : "en";
+            settings.InstallLanguage = install;
             settings.Save();
         }
         Loc.Set(settings.Language);
@@ -93,6 +105,13 @@ public partial class App : Application
         }
         Updater.MarkHealthy(AppPaths.UserDir);
 
+        try
+        {
+            _end = new EventWaitHandle(false, EventResetMode.ManualReset, EndEvent);
+            ThreadPool.RegisterWaitForSingleObject(_end, (_, _) => Dispatcher.BeginInvoke(ExitApp), null, Timeout.Infinite, executeOnlyOnce: true);
+        }
+        catch (Exception ex) { Log("end event: " + ex.Message); }
+
         // A second start (or the tray) shows the window.
         var show = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\MaxaScan.Show");
         var t = new Thread(() =>
@@ -130,12 +149,21 @@ public partial class App : Application
             var icon = System.Drawing.Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
             _tray = new System.Windows.Forms.NotifyIcon { Icon = icon, Text = "MaxaScan", Visible = true };
             _tray.DoubleClick += (_, _) => ShowMain();
-            var menu = new System.Windows.Forms.ContextMenuStrip();
-            menu.Items.Add(Loc.T("TrayOpen"), null, (_, _) => ShowMain());
-            menu.Items.Add(Loc.T("TrayExit"), null, (_, _) => ExitApp());
-            _tray.ContextMenuStrip = menu;
+            TrayTexts();
         }
         catch (Exception ex) { Log("tray: " + ex.Message); }
+    }
+
+    /// <summary>The menu of the icon by the clock, in the language chosen now.</summary>
+    public void TrayTexts()
+    {
+        if (_tray is null) return;
+        var old = _tray.ContextMenuStrip;
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        menu.Items.Add(Loc.T("TrayOpen"), null, (_, _) => ShowMain());
+        menu.Items.Add(Loc.T("TrayExit"), null, (_, _) => ExitApp());
+        _tray.ContextMenuStrip = menu;
+        old?.Dispose();
     }
 
     public void ShowMain()

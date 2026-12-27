@@ -13,6 +13,8 @@ using MaxaScan.Core.Update;
 //   MaxaScan.Service.exe --clients             the paired laptops
 //   MaxaScan.Service.exe --remove-client <sha> forget a laptop
 //   MaxaScan.Service.exe --install / --uninstall   register / remove the Windows service and the firewall rule
+//   MaxaScan.Service.exe --data-info <file>    for the uninstaller: is there saved data, what is in quarantine
+//   MaxaScan.Service.exe --clean [data] [quarantine]   for the uninstaller: logs and update files; also the data
 //   MaxaScan.Service.exe --test-data <dir> [port]  run in a console with its own data folder (developer use)
 
 var testIndex = Array.IndexOf(args, "--test-data");
@@ -48,6 +50,20 @@ if (args.Contains("--remove-client"))
 }
 if (Array.IndexOf(args, "--install") is var ii and >= 0) return ServiceSetup.Install(ii + 1 < args.Length ? args[ii + 1] : "server");
 if (args.Contains("--uninstall")) return ServiceSetup.Uninstall();
+if (args.Contains("--data-info"))
+{
+    // For the uninstaller: is there saved data (1/0), files in quarantine, their size in MB.
+    var i = Array.IndexOf(args, "--data-info");
+    var left = new MaxaScan.Core.Cleanup.Leftovers(MaxaScan.Core.Cleanup.Leftovers.AllDirs());
+    var (count, size) = left.Quarantined();
+    File.WriteAllText(args[i + 1], $"{(left.HasData() ? 1 : 0)}\r\n{count}\r\n{(size + (1 << 20) - 1) >> 20}\r\n");
+    return 0;
+}
+if (args.Contains("--clean"))
+{
+    new MaxaScan.Core.Cleanup.Leftovers(MaxaScan.Core.Cleanup.Leftovers.AllDirs()).Remove(args.Contains("data"), args.Contains("quarantine"));
+    return 0;
+}
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService(o => o.ServiceName = "MaxaScan");
@@ -202,8 +218,30 @@ static class ServiceSetup
     public static int Uninstall()
     {
         Run("sc.exe", "stop MaxaScan");
+        WaitStopped();
         var rc = Run("sc.exe", "delete MaxaScan");
         Run("netsh", "advfirewall firewall delete rule name=\"MaxaScan\"");
+        // The service's name in the Windows event log (made by .NET at the first start).
+        foreach (var source in new[] { "MaxaScan", "MaxaScan.Service" })
+            try { Microsoft.Win32.Registry.LocalMachine.DeleteSubKeyTree(@"SYSTEM\CurrentControlSet\Services\EventLog\Application\" + source, false); }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or System.Security.SecurityException) { }
         return rc;
+    }
+
+    /// <summary>The service may be in the middle of a scan: up to 20 seconds to stop by itself, then by force (only this copy).</summary>
+    private static void WaitStopped()
+    {
+        var me = Environment.ProcessId;
+        for (var i = 0; i <= 40; i++)
+        {
+            var running = Process.GetProcessesByName("MaxaScan.Service").Where(p =>
+            {
+                try { return p.Id != me && string.Equals(p.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase); }
+                catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+            }).ToList();
+            if (running.Count == 0) return;
+            if (i == 40) foreach (var p in running) try { p.Kill(); p.WaitForExit(5000); } catch { }
+            else Thread.Sleep(500);
+        }
     }
 }

@@ -133,6 +133,9 @@ public sealed class Quarantine
         // Only ever inside a quarantine folder, whatever the list says.
         var path = Path.GetFullPath(item.StoredPath);
         if (!path.Contains("\\" + FolderName + "\\", StringComparison.OrdinalIgnoreCase)) return false;
+        // Neither may the quarantine folder nor the folder of this file be a link to somewhere else.
+        for (var up = Path.GetDirectoryName(path); up is not null && up.Contains(FolderName, StringComparison.OrdinalIgnoreCase); up = Path.GetDirectoryName(up))
+            if (Directory.Exists(up) && (File.GetAttributes(up) & FileAttributes.ReparsePoint) != 0) return false;
         // The drive is not connected now: the file is still there, only out of reach.
         if (Path.GetPathRoot(path) is not { Length: > 0 } root || !Directory.Exists(root)) return false;
         if (Directory.Exists(path))
@@ -157,7 +160,7 @@ public sealed class Quarantine
     /// Deletes a folder with everything in it, read-only files too. A link to another folder is only taken away –
     /// what is behind it is never touched (Directory.Delete stops with an error at such links).
     /// </summary>
-    private static void DeleteTree(DirectoryInfo dir)
+    internal static void DeleteTree(DirectoryInfo dir)
     {
         foreach (var e in dir.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }))
         {
@@ -196,7 +199,7 @@ public sealed class Quarantine
         catch { return 0; }
     }
 
-    private static void TryDeleteEmpty(string dir)
+    internal static void TryDeleteEmpty(string dir)
     {
         try { if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any()) Directory.Delete(dir); } catch { }
     }

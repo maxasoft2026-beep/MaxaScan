@@ -68,6 +68,18 @@ public class DarkWindow : Window
         return new ListView { View = gv };
     }
 
+    /// <summary>The logo of MaxaSoft (installer/maxasoft-logo-128.png – copied from the common folder, never redrawn).</summary>
+    protected static Image Logo(double size)
+    {
+        var i = new Image
+        {
+            Source = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/maxasoft-logo-128.png")), Width = size, Height = size,
+            HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 8), ToolTip = "MaxaSoft",
+        };
+        RenderOptions.SetBitmapScalingMode(i, BitmapScalingMode.HighQuality);
+        return i;
+    }
+
     protected void UseScroll()
     {
         Content = new ScrollViewer { Content = Body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -112,7 +124,7 @@ public sealed class SearchWindow : DarkWindow
     private readonly IScanSource _source;
     private readonly string? _volume;
     private readonly TextBox _name = new(), _ext = new(), _min = new(), _older = new(), _newer = new(), _path = new(), _owner = new(), _ai = new();
-    private readonly ComboBox _type = new() { Width = 170 };
+    private readonly ComboBox _type = new() { HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox _kind = new() { Width = 170 };
     private readonly ListView _results;
     private readonly TextBlock _status = Label("", 12, muted: true);
@@ -169,7 +181,7 @@ public sealed class SearchWindow : DarkWindow
             grid.Children.Add(p);
         }
         _type.Items.Add(Loc.T("SearchAll"));
-        for (var c = 1; c <= Categories.Count - 1; c++) _type.Items.Add(Categories.Name(c, Loc.Bg));
+        for (var c = 1; c <= Categories.Count - 1; c++) _type.Items.Add(Loc.Cat(c));
         _type.SelectedIndex = 0;
         _kind.Items.Add(Loc.T("Folders"));
         _kind.Items.Add(Loc.T("OnlyFiles"));
@@ -183,13 +195,13 @@ public sealed class SearchWindow : DarkWindow
         Cell(1, 1, Loc.T("SearchNewer"), _newer);
         Cell(1, 2, Loc.T("SearchFolder"), _path);
         Cell(1, 3, Loc.T("SearchOwner"), _owner);
-        Cell(2, 3, "", _kind);
 
         var dock = new DockPanel { Margin = new Thickness(22, 16, 22, 16) };
         var top = new StackPanel();
         top.Children.Add(grid);
-        top.Children.Add(Row(Btn(Loc.T("SearchGo"), async (_, _) => await RunAsync(Filter()), primary: true)));
-        top.Children.Add(Section(Loc.T("SearchAi").ToUpperInvariant()));
+        _kind.VerticalAlignment = VerticalAlignment.Center;
+        top.Children.Add(Row(Btn(Loc.T("SearchGo"), async (_, _) => await RunAsync(Filter()), primary: true), _kind));
+        top.Children.Add(Section(Loc.T("SearchAi").ToUpper(Loc.Culture)));
         var aiRow = new DockPanel();
         var aiBtn = Btn(Loc.T("SearchGo"), async (_, _) => await AskAiAsync());
         DockPanel.SetDock(aiBtn, Dock.Right);
@@ -205,7 +217,7 @@ public sealed class SearchWindow : DarkWindow
         top.Children.Add(_status);
         DockPanel.SetDock(top, Dock.Top);
         dock.Children.Add(top);
-        _results = Grid((Loc.T("ColPath"), "Path", 560), (Loc.T("ColSize"), "Size", 100), (Loc.T("ColModified"), "Modified", 140), (Loc.T("ColType"), "Type", 110), (Loc.T("ColOwner"), "Owner", 140));
+        _results = Grid((Loc.T("ColPath"), "Path", 480), (Loc.T("ColSize"), "Size", 90), (Loc.T("ColModified"), "Modified", 140), (Loc.T("ColType"), "Type", 150), (Loc.T("ColOwner"), "Owner", 150));
         _results.Margin = new Thickness(0, 8, 0, 0);
         _results.SelectionMode = SelectionMode.Extended;
         _results.MouseDoubleClick += (_, _) => { if (_results.SelectedItem is Row2 r && _source is ScanEngine) Process.Start("explorer.exe", $"/select,\"{r.Hit.Path}\""); };
@@ -273,7 +285,7 @@ public sealed class SearchWindow : DarkWindow
             var hits = await _source.SearchAsync(f);
             _results.ItemsSource = hits.Select(h => new Row2
             {
-                Hit = h, Size = Loc.Size(h.Size), Modified = Loc.Date(h.Modified), Type = h.IsDir ? "" : Categories.Name(h.Category, Loc.Bg),
+                Hit = h, Size = Loc.Size(h.Size), Modified = Loc.Date(h.Modified), Type = h.IsDir ? "" : Loc.Cat(h.Category),
             }).ToList();
             _status.Text = Loc.F("SearchCount", hits.Count, Loc.Size(hits.Sum(h => h.IsDir ? 0 : h.Size))) + $" · {sw.ElapsedMilliseconds} ms";
         }
@@ -381,9 +393,9 @@ public sealed class OwnersWindow : DarkWindow
                     var bar = new StackPanel { Orientation = Orientation.Horizontal, Height = 8, Margin = new Thickness(0, 8, 0, 6) };
                     var width = 680.0 * o.Size / max;
                     foreach (var kv in o.ByCategory.OrderByDescending(k => k.Value))
-                        bar.Children.Add(new Border { Width = Math.Max(1, width * kv.Value / Math.Max(1, o.Size)), Background = Palette.Brush(Palette.Of(kv.Key)), ToolTip = $"{Categories.Name(kv.Key, Loc.Bg)} {Loc.Size(kv.Value)}" });
+                        bar.Children.Add(new Border { Width = Math.Max(1, width * kv.Value / Math.Max(1, o.Size)), Background = Palette.Brush(Palette.Of(kv.Key)), ToolTip = $"{Loc.Cat(kv.Key)} {Loc.Size(kv.Value)}" });
                     p.Children.Add(bar);
-                    var top = string.Join(" · ", o.ByCategory.OrderByDescending(k => k.Value).Take(4).Select(k => $"{Categories.Name(k.Key, Loc.Bg)} {Loc.Size(k.Value)}"));
+                    var top = string.Join(" · ", o.ByCategory.OrderByDescending(k => k.Value).Take(4).Select(k => $"{Loc.Cat(k.Key)} {Loc.Size(k.Value)}"));
                     p.Children.Add(Label(top, 12, muted: true));
                     var name = o.Owner;
                     var show = Btn(Loc.T("ShowFiles"), (_, _) =>
@@ -429,10 +441,10 @@ public sealed class GrowthWindow : DarkWindow
                     list.ItemsSource = g.Items.Select(i => new { i.Path, Size = Loc.Size(i.Size), Delta = "+" + Loc.Size(i.Delta) }).ToList();
                     Body.Children.Add(list);
                 }
-                Body.Children.Add(Section(Loc.Bg ? "ПРОГНОЗА" : "FORECAST"));
+                Body.Children.Add(Section(Loc.T("ForecastTitle")));
                 Body.Children.Add(Label(f.DaysLeft is { } d
                     ? Loc.F("Forecast", Math.Max(0, (int)Math.Round(d))) + " " + Loc.F("Growing", Loc.Size((long)f.GrowthPerDay))
-                    : (Loc.Bg ? "Мястото не намалява (или още няма достатъчно измервания)." : "The free space is not shrinking (or there are not enough measurements yet)."), muted: f.DaysLeft is null));
+                    : Loc.T("ForecastNone"), muted: f.DaysLeft is null));
             }
             catch (Exception ex) { Body.Children.Add(Label(MainWindow.ErrorText(ex), muted: true)); }
         };
@@ -531,7 +543,7 @@ public sealed class QuarantineWindow : DarkWindow
             }
             Body.Children.Add(Section(Loc.T("Log")));
             var log = await _source.DeleteLogAsync();
-            var grid = Grid((Loc.T("DeletedOn"), "Time", 140), ("", "Action", 150), (Loc.T("ColPath"), "Path", 420), (Loc.T("ColSize"), "Size", 80), (Loc.T("DeletedBy"), "By", 160));
+            var grid = Grid((Loc.T("DeletedOn"), "Time", 140), ("", "Action", 150), (Loc.T("ColPath"), "Path", 400), (Loc.T("ColSize"), "Size", 100), (Loc.T("DeletedBy"), "By", 160));
             grid.ItemsSource = log.OrderByDescending(l => l.TimeUtc).Take(500).Select(l => new
             {
                 Time = Loc.Date(l.TimeUtc), Action = Loc.T("Act_" + l.Action), l.Path, Size = Loc.Size(l.Size), l.By,
@@ -614,10 +626,7 @@ public sealed class SettingsWindow : DarkWindow
     public SettingsWindow(MainWindow main, IScanSource source) : base(main, Loc.T("SettingsTitle"), 620, 720)
     {
         var s = main.Settings;
-        var lang = new ComboBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
-        lang.Items.Add("English");
-        lang.Items.Add("Български");
-        lang.SelectedIndex = Loc.Bg ? 1 : 0;
+        var lang = new ComboBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Left, ItemsSource = Loc.Languages, DisplayMemberPath = "Value", SelectedValuePath = "Key", SelectedValue = Loc.Language };
         var threshold = new TextBox { Text = s.ThresholdPercent.ToString(), Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
         var serverThreshold = new TextBox { Width = 90, HorizontalAlignment = HorizontalAlignment.Left };
         // AI: which one, and its key and model (each AI keeps its own key; switching shows that AI's).
@@ -640,7 +649,7 @@ public sealed class SettingsWindow : DarkWindow
         };
         void ShowSteps(AiSearch.Provider pr)
         {
-            steps.Text = Loc.T("AiHowTo") + "\n" + (Loc.Bg ? pr.StepsBg : pr.StepsEn);
+            steps.Text = Loc.T("AiHowTo") + "\n" + Loc.T("Ai_" + pr.Id);
             key.IsEnabled = pr.NeedsKey;
         }
         var current = AiSearch.Providers[aiIndex].Id;
@@ -658,22 +667,22 @@ public sealed class SettingsWindow : DarkWindow
         var tray = new CheckBox { Content = Loc.T("RunInTray"), IsChecked = s.RunInTray };
 
         // How the program works – the whole help in one place, at the top of the settings.
-        Body.Children.Add(Section(Loc.T("HelpTitle").ToUpperInvariant()));
-        var help = new TextBlock { Text = Loc.T("HelpText"), TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18, Foreground = (System.Windows.Media.Brush)FindResource("Fg") };
+        Body.Children.Add(Section(Loc.T("HelpTitle").ToUpper(Loc.Culture)));
+        var help = new TextBlock { Text = string.Join("\n\n", Enumerable.Range(1, 10).Select(i => Loc.T("Help_" + i))), TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18, Foreground = (System.Windows.Media.Brush)FindResource("Fg") };
         var helpBox = new System.Windows.Controls.Expander
         {
             Header = new TextBlock { Text = Loc.T("HelpOpen"), Foreground = (System.Windows.Media.Brush)FindResource("Accent"), FontSize = 12.5 },
-            Content = new Border { Padding = new Thickness(4, 8, 0, 4), Child = help },
+            Content = new StackPanel { Margin = new Thickness(4, 8, 0, 4), Children = { help, Logo(56) } },
             Foreground = (System.Windows.Media.Brush)FindResource("Fg"),
         };
         Body.Children.Add(helpBox);
-        Body.Children.Add(Section(Loc.T("Language").ToUpperInvariant()));
+        Body.Children.Add(Section(Loc.T("Language").ToUpper(Loc.Culture)));
         Body.Children.Add(lang);
-        Body.Children.Add(Section(Loc.T("ThresholdLabel").ToUpperInvariant()));
+        Body.Children.Add(Section(Loc.T("ThresholdLabel").ToUpper(Loc.Culture)));
         Body.Children.Add(threshold);
         if (source is RemoteSource rs)
         {
-            Body.Children.Add(Section(Loc.F("ThresholdServer", rs.DisplayName).ToUpperInvariant()));
+            Body.Children.Add(Section(Loc.F("ThresholdServer", rs.DisplayName).ToUpper(Loc.Culture)));
             Body.Children.Add(serverThreshold);
             Loaded += async (_, _) =>
             {
@@ -681,7 +690,7 @@ public sealed class SettingsWindow : DarkWindow
                 catch (Exception ex) { serverThreshold.IsEnabled = false; serverThreshold.ToolTip = MainWindow.ErrorText(ex); }
             };
         }
-        Body.Children.Add(Section(Loc.T("AiSection").ToUpperInvariant()));
+        Body.Children.Add(Section(Loc.T("AiSection").ToUpper(Loc.Culture)));
         Body.Children.Add(Label(Loc.T("AiWhich"), 12, muted: true));
         Body.Children.Add(ai);
         Body.Children.Add(stepsBox);
@@ -697,7 +706,7 @@ public sealed class SettingsWindow : DarkWindow
         // Server mode on this computer (service installed by the installer in mode Server or Both).
         var serviceExe = Path.Combine(AppContext.BaseDirectory, "MaxaScan.Service.exe");
         var mode = JsonStore.LoadOrNew<ModeInfo>(Path.Combine(AppContext.BaseDirectory, "install.json")).Mode;
-        Body.Children.Add(Section(Loc.T("Mode").ToUpperInvariant()));
+        Body.Children.Add(Section(Loc.T("Mode").ToUpper(Loc.Culture)));
         Body.Children.Add(Label(mode switch { "server" => Loc.T("ModeServer"), "both" => Loc.T("ModeBoth"), _ => Loc.T("ModeNormal") }));
         if (File.Exists(serviceExe) && mode != "normal")
         {
@@ -708,9 +717,10 @@ public sealed class SettingsWindow : DarkWindow
         }
         else Body.Children.Add(Label(Loc.T("ModeHowServer"), 12, muted: true));
 
-        Body.Children.Add(Section(Loc.T("About").ToUpperInvariant()));
+        Body.Children.Add(Section(Loc.T("About").ToUpper(Loc.Culture)));
         var exe = Environment.ProcessPath is { } p && File.Exists(p) ? File.GetLastWriteTime(p) : DateTime.Now;
-        Body.Children.Add(Label(Loc.F("AboutText", AppPaths.Version, exe.ToString(Loc.Bg ? "dd.MM.yyyy" : "dd MMM yyyy", Loc.Culture)), 12, muted: true));
+        Body.Children.Add(Logo(44));
+        Body.Children.Add(Label(Loc.F("AboutText", AppPaths.Version, Loc.Day(exe)), 12, muted: true));
         // The site as a link (opens in the browser).
         var site = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("maxasoft.app"))
         {
@@ -747,7 +757,7 @@ public sealed class SettingsWindow : DarkWindow
 
         var save = Btn(Loc.T("Save"), async (_, _) =>
         {
-            Loc.Set(lang.SelectedIndex == 1 ? "bg" : "en");
+            Loc.Set(lang.SelectedValue as string);
             s.Language = Loc.Language;
             if (int.TryParse(threshold.Text, out var t)) s.ThresholdPercent = Math.Clamp(t, 1, 90);
             keys[current] = key.Password;
@@ -843,7 +853,7 @@ public sealed class ToastWindow : Window
         p.Children.Add(new TextBlock
         {
             Text = whileOff ? Loc.F("WhileOff", Loc.Date(a.TimeUtc)) : Loc.Date(a.TimeUtc),
-            Foreground = DarkWindow.R("Muted"), FontSize = 11.5, Margin = new Thickness(38, 6, 0, 0),
+            Foreground = DarkWindow.R("Muted"), FontSize = 11.5, Margin = new Thickness(38, 6, 0, 0), TextWrapping = TextWrapping.Wrap,
         });
         var showBtn = DarkWindow.Btn(Loc.T("Show"), (_, _) => { Close(); show(); }, primary: true);
         var laterBtn = DarkWindow.Btn(Loc.T("Later"), (_, _) => { Close(); later(); });

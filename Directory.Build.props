@@ -1,9 +1,9 @@
 <Project>
   <PropertyGroup>
-    <Version>0.2.3</Version>
-    <Company>Maxa Soft</Company>
+    <Version>0.3.0</Version>
+    <Company>MaxaSoft</Company>
     <Product>MaxaScan</Product>
-    <Copyright>© 2026 Maxa Soft</Copyright>
+    <Copyright>© 2026 MaxaSoft</Copyright>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <LangVersion>latest</LangVersion>

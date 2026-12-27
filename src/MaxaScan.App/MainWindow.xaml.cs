@@ -57,6 +57,8 @@ public partial class MainWindow : Window
         _source = local;
         _scanOnStart = scanOnStart;
         InitializeComponent();
+        LangBox.ItemsSource = Loc.Languages;
+        LangBox.SelectedValue = Loc.Language;
         LoadRemotes();
         Tiles.Opened += Open;
         Sun.Opened += Open;
@@ -124,11 +126,24 @@ public partial class MainWindow : Window
         ColShare.Header = Loc.T("ColShare");
         ColFiles.Header = Loc.T("ColFiles");
         ColModified.Header = Loc.T("ColModified");
-        LangButton.Content = Loc.Bg ? "BG · en" : "EN · bg";
+        LangBox.SelectedValue = Loc.Language;
+        App.Current.TrayTexts();
         StatusVersion.Text = "MaxaScan " + AppPaths.Version;
         SetViewButtons();
+        ShowFree();
+        if (Toolbar.ActualWidth > 0) FitToolbar();
         BuildSources();
         UpdateTitle();
+    }
+
+    private void Toolbar_SizeChanged(object sender, SizeChangedEventArgs e) => FitToolbar();
+
+    private void FitToolbar()
+    {
+        var any = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        ToolsLeft.Measure(any);
+        ToolsRight.Measure(any);
+        System.Windows.Controls.Grid.SetRow(ToolsRight, ToolsLeft.DesiredSize.Width + ToolsRight.DesiredSize.Width > Toolbar.ActualWidth ? 1 : 0);
     }
 
     private void SetViewButtons()
@@ -516,8 +531,9 @@ public partial class MainWindow : Window
         }
         GrewPanel.Children.Clear();
         TypesPanel.Children.Clear();
-        FreeTitle.Text = Loc.T("CanFree");
-        FreeText.Text = Loc.T("CanFreeText");
+        _canFree = null;
+        _freeNetwork = false;
+        ShowFree();
         ForecastBox.Visibility = Visibility.Collapsed;
     }
 
@@ -565,6 +581,15 @@ public partial class MainWindow : Window
         }).ToList();
     }
 
+    private long? _canFree;
+    private bool _freeNetwork;
+
+    private void ShowFree()
+    {
+        FreeTitle.Text = _canFree is { } can ? $"{Loc.T("CanFree")} ≈ {Loc.Size(can)}" : Loc.T("CanFree");
+        FreeText.Text = Loc.T(_freeNetwork ? "NetNoHidden" : "CanFreeText");
+    }
+
     private async Task LoadSideAsync(IScanSource src, VolumeInfo v)
     {
         try
@@ -588,8 +613,9 @@ public partial class MainWindow : Window
             var hidden = await src.HiddenAsync(v.Id);
             if (!ReferenceEquals(src, _source)) return;
             var can = hidden.Where(h => h.Kind is "recycle" or "temp" or "wucache" or "shadow").Sum(h => h.Size);
-            FreeTitle.Text = v.Network is null ? $"{Loc.T("CanFree")} ≈ {Loc.Size(can)}" : Loc.T("CanFree");
-            FreeText.Text = Loc.T(v.Network is null ? "CanFreeText" : "NetNoHidden");
+            _canFree = v.Network is null ? can : null;
+            _freeNetwork = v.Network is not null;
+            ShowFree();
         }
         catch (Exception ex)
         {
@@ -609,7 +635,7 @@ public partial class MainWindow : Window
             var size = new TextBlock { Text = $"{Loc.Size(t.Size)}  {100.0 * t.Size / total:0}%", Foreground = (Brush)FindResource("Muted"), FontSize = 12 };
             DockPanel.SetDock(size, Dock.Right);
             row.Children.Add(size);
-            row.Children.Add(new TextBlock { Text = Categories.Name(t.Category, Loc.Bg), FontSize = 12.5 });
+            row.Children.Add(new TextBlock { Text = Loc.Cat(t.Category), FontSize = 12.5, TextTrimming = TextTrimming.CharacterEllipsis, ToolTip = Loc.Cat(t.Category), Margin = new Thickness(0, 0, 8, 0) });
             TypesPanel.Children.Add(row);
         }
     }
@@ -643,17 +669,17 @@ public partial class MainWindow : Window
         GrewPanel.Children.Add(new TextBlock
         {
             Text = Loc.F("GrewTotal", Loc.Date(g.SinceUtc.Value)) + ": " + (g.TotalDelta >= 0 ? "+" : "") + Loc.Size(g.TotalDelta),
-            Foreground = (Brush)FindResource("Muted"), FontSize = 12, Margin = new Thickness(0, 4, 0, 0),
+            Foreground = (Brush)FindResource("Muted"), FontSize = 12, Margin = new Thickness(0, 4, 0, 0), TextWrapping = TextWrapping.Wrap,
         });
     }
 
     private void UpdateTitle()
     {
         var v = CurrentVolume;
-        var where = _source is RemoteSource ? $"{_source.DisplayName} ({(Loc.Bg ? "сървър" : "server")})" : Environment.MachineName;
+        var where = _source is RemoteSource ? $"{_source.DisplayName} ({Loc.T("ServerWord")})" : Environment.MachineName;
         TitleWhere.Text = v is null ? "— " + where : $"— {where} · {v.Root}";
         TitleScan.Text = v?.ScannedUtc is { } t
-            ? Loc.F("LastScan", Loc.Ago(t), v.Method == "MFT" ? "MFT" : Loc.Bg ? "обикновено" : "ordinary")
+            ? Loc.F("LastScan", Loc.Ago(t), v.Method == "MFT" ? "MFT" : Loc.T("OrdinaryWord"))
             : "";
     }
 
@@ -970,9 +996,10 @@ public partial class MainWindow : Window
         }
     }
 
-    private void Lang_Click(object sender, RoutedEventArgs e)
+    private void Lang_Changed(object sender, SelectionChangedEventArgs e)
     {
-        Loc.Set(Loc.Bg ? "en" : "bg");
+        if (LangBox.SelectedValue is not string chosen || chosen == Loc.Language) return;
+        Loc.Set(chosen);
         _settings.Language = Loc.Language;
         _settings.Save();
         ApplyTexts();

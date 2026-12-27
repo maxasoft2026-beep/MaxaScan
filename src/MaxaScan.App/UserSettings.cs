@@ -12,6 +12,8 @@ namespace MaxaScan.App;
 public sealed class UserSettings
 {
     public string? Language { get; set; }
+    /// <summary>The language chosen in the installer the last time: a new choice there becomes the program's language.</summary>
+    public string? InstallLanguage { get; set; }
     public int ThresholdPercent { get; set; } = 10;
     public string? GeminiKeyProtected { get; set; }
     public string GeminiModel { get; set; } = GeminiSearch.DefaultModel;
@@ -92,38 +94,20 @@ public sealed class UserSettings
 /// Each needs the user's own key (Ollama runs on the computer and needs none); only the question is sent.</summary>
 public static class AiSearch
 {
-    public sealed record Provider(string Id, string Name, bool Free, bool NeedsKey, string Url, string Model, string KeyFrom, string StepsEn, string StepsBg);
+    public sealed record Provider(string Id, string Name, bool Free, bool NeedsKey, string Url, string Model, string KeyFrom);
 
     /// <summary>Free ones first. Most speak the same language as OpenAI ("chat/completions").</summary>
     public static readonly Provider[] Providers =
     [
-        new("gemini", "Gemini (Google)", true, true, "", GeminiSearch.DefaultModel, "aistudio.google.com",
-            "1. Open aistudio.google.com/apikey and sign in with a Google account.\n2. Press „Create API key“ and copy the key.\n3. Paste it below and press Save. Free: enough requests a day for search.",
-            "1. Отворете aistudio.google.com/apikey и влезте с Google профил.\n2. Натиснете „Create API key“ и копирайте ключа.\n3. Поставете го отдолу и натиснете „Запази“. Безплатно: достатъчно заявки на ден за търсене."),
-        new("groq", "Groq (Llama)", true, true, "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile", "console.groq.com",
-            "1. Open console.groq.com and sign in (Google or e-mail).\n2. API Keys → „Create API Key“, copy the key (it is shown once).\n3. Paste it below. Free, very fast.",
-            "1. Отворете console.groq.com и влезте (с Google или имейл).\n2. API Keys → „Create API Key“, копирайте ключа (показва се само веднъж).\n3. Поставете го отдолу. Безплатно и много бързо."),
-        new("mistral", "Mistral", true, true, "https://api.mistral.ai/v1/chat/completions", "mistral-small-latest", "console.mistral.ai",
-            "1. Open console.mistral.ai and sign in.\n2. Choose the free plan „Experiment“ (a phone number is asked once).\n3. API Keys → „Create new key“, copy it and paste it below.",
-            "1. Отворете console.mistral.ai и влезте.\n2. Изберете безплатния план „Experiment“ (пита веднъж за телефонен номер).\n3. API Keys → „Create new key“, копирайте го и го поставете отдолу."),
-        new("cerebras", "Cerebras (Llama)", true, true, "https://api.cerebras.ai/v1/chat/completions", "llama-3.3-70b", "cloud.cerebras.ai",
-            "1. Open cloud.cerebras.ai and sign in.\n2. „API Keys“ → copy the key that is there or make a new one.\n3. Paste it below. Free.",
-            "1. Отворете cloud.cerebras.ai и влезте.\n2. „API Keys“ → копирайте наличния ключ или създайте нов.\n3. Поставете го отдолу. Безплатно."),
-        new("openrouter", "OpenRouter (free models)", true, true, "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free", "openrouter.ai",
-            "1. Open openrouter.ai and sign in.\n2. Keys → „Create Key“, copy it and paste it below.\n3. Models ending in „:free“ cost nothing (the usual one here is free).",
-            "1. Отворете openrouter.ai и влезте.\n2. Keys → „Create Key“, копирайте го и го поставете отдолу.\n3. Моделите, завършващи на „:free“, са безплатни (обичайният тук е безплатен)."),
-        new("github", "GitHub Models", true, true, "https://models.github.ai/inference/chat/completions", "openai/gpt-4.1-mini", "github.com/settings/tokens",
-            "1. Sign in to github.com → Settings → Developer settings → Personal access tokens → Fine-grained tokens.\n2. „Generate new token“, under Permissions give „Models: Read“ and nothing else.\n3. Copy the token and paste it below. Free with a GitHub account (limited requests a day).",
-            "1. Влезте в github.com → Settings → Developer settings → Personal access tokens → Fine-grained tokens.\n2. „Generate new token“, в Permissions дайте само „Models: Read“.\n3. Копирайте ключа и го поставете отдолу. Безплатно с GitHub профил (ограничен брой заявки на ден)."),
-        new("ollama", "Ollama (on this computer)", true, false, "http://localhost:11434/v1/chat/completions", "llama3.2", "ollama.com",
-            "1. Install Ollama from ollama.com (a program on this computer).\n2. In a command window run:  ollama pull llama3.2\n3. No key is needed: the question does not leave the computer. Slower on computers without a strong graphics card.",
-            "1. Инсталирайте Ollama от ollama.com (програма на този компютър).\n2. В команден прозорец изпълнете:  ollama pull llama3.2\n3. Не е нужен ключ: въпросът не излиза от компютъра. По-бавно на компютри без силна видеокарта."),
-        new("openai", "ChatGPT (OpenAI)", false, true, "https://api.openai.com/v1/chat/completions", "gpt-4.1-mini", "platform.openai.com",
-            "1. Open platform.openai.com and sign in.\n2. Add credit under Billing (paid per use – a search costs a fraction of a cent).\n3. API keys → „Create new secret key“, copy it and paste it below.",
-            "1. Отворете platform.openai.com и влезте.\n2. Заредете сума в Billing (плаща се на заявка – едно търсене струва части от цента).\n3. API keys → „Create new secret key“, копирайте го и го поставете отдолу."),
-        new("claude", "Claude (Anthropic)", false, true, "https://api.anthropic.com/v1/messages", "claude-haiku-5-5", "console.anthropic.com",
-            "1. Open console.anthropic.com and sign in.\n2. Add credit under Billing (paid per use).\n3. API Keys → „Create Key“, copy it and paste it below.",
-            "1. Отворете console.anthropic.com и влезте.\n2. Заредете сума в Billing (плаща се на заявка).\n3. API Keys → „Create Key“, копирайте го и го поставете отдолу."),
+        new("gemini", "Gemini (Google)", true, true, "", GeminiSearch.DefaultModel, "aistudio.google.com"),
+        new("groq", "Groq (Llama)", true, true, "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile", "console.groq.com"),
+        new("mistral", "Mistral", true, true, "https://api.mistral.ai/v1/chat/completions", "mistral-small-latest", "console.mistral.ai"),
+        new("cerebras", "Cerebras (Llama)", true, true, "https://api.cerebras.ai/v1/chat/completions", "llama-3.3-70b", "cloud.cerebras.ai"),
+        new("openrouter", "OpenRouter (free models)", true, true, "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free", "openrouter.ai"),
+        new("github", "GitHub Models", true, true, "https://models.github.ai/inference/chat/completions", "openai/gpt-4.1-mini", "github.com/settings/tokens"),
+        new("ollama", "Ollama (on this computer)", true, false, "http://localhost:11434/v1/chat/completions", "llama3.2", "ollama.com"),
+        new("openai", "ChatGPT (OpenAI)", false, true, "https://api.openai.com/v1/chat/completions", "gpt-4.1-mini", "platform.openai.com"),
+        new("claude", "Claude (Anthropic)", false, true, "https://api.anthropic.com/v1/messages", "claude-haiku-5-5", "console.anthropic.com"),
     ];
 
     public static Provider Get(string id) => Providers.FirstOrDefault(p => p.Id == id) ?? Providers[0];

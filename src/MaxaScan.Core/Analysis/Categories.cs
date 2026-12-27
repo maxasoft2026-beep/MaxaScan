@@ -35,18 +35,10 @@ public static class Categories
         return ByExtension.TryGetValue(name[(dot + 1)..], out var c) ? c : Other;
     }
 
-    public static string Name(int category, bool bg) => category switch
+    /// <summary>The key of the category's name in the texts of the window ("Cat_Documents"…).</summary>
+    public static string Key(int category) => category switch
     {
-        Documents => bg ? "Документи" : "Documents",
-        Images => bg ? "Снимки" : "Images",
-        Video => bg ? "Видео" : "Video",
-        Audio => bg ? "Звук" : "Audio",
-        Archives => bg ? "Архиви / бекъпи" : "Archives / backups",
-        Installers => bg ? "Програми и инсталатори" : "Programs and installers",
-        Databases => bg ? "Бази данни" : "Databases",
-        System => bg ? "Система и временни" : "System and temporary",
-        Code => bg ? "Код" : "Code",
-        Folder => bg ? "Папка" : "Folder",
-        _ => bg ? "Други" : "Other",
+        Documents => "Documents", Images => "Images", Video => "Video", Audio => "Audio", Archives => "Archives", Installers => "Installers",
+        Databases => "Databases", System => "System", Code => "Code", Folder => "Folder", _ => "Other",
     };
 }
