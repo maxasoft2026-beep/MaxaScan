@@ -47,7 +47,8 @@ if ($signing) { $signIscc = @('/DSign', "/Ssign=powershell.exe -NoProfile -Execu
 & $iscc /Q @signIscc "/DLangFile=$langFile" "/DAppVersion=$version" "/DDistDir=$dist" "/O$(Join-Path $root 'dist')" (Join-Path $root 'installer\MaxaScan.iss')
 if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed ($LASTEXITCODE)" }
 $setup = Join-Path $root "dist\MaxaScan-Setup-$version.exe"
-if ($signing) { & $signScript @signArgs -Files $setup }
+# Inno Setup has signed it already; signing a signed installer once more can break it.
+if ($signing -and (Get-AuthenticodeSignature $setup).Status -ne 'Valid') { throw "The installer is not signed properly" }
 $hash = (Get-FileHash $setup -Algorithm SHA256).Hash
 Write-Host "Installer: $setup"
 Write-Host "SHA-256:   $hash   (for the versions file on maxasoft.app)"
