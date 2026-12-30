@@ -53,11 +53,17 @@ public sealed class TreemapView : FrameworkElement
     private static readonly Typeface Regular = new(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal);
     private static readonly Pen GrowthPen = new(Palette.Brush(Color.FromRgb(0xFF, 0xA9, 0x4D)), 3);
     private static readonly Pen HoverPen = new(Brushes.White, 2);
+    private static readonly Pen SelectPen = new(Palette.Brush(Color.FromRgb(0xFF, 0xD6, 0x0A)), 3);
     private static readonly Pen Gap = new(Palette.Brush(Color.FromRgb(0x0B, 0x0D, 0x10)), 2);
 
     public event Action<NodeDto>? Hovered;
     public event Action<NodeDto>? Opened;
+    public event Action<NodeDto>? Selected;
     public event Action<NodeDto, Point>? ContextRequested;
+
+    private string? _selectedPath;
+    /// <summary>The tile shown in the panel on the right (a yellow frame).</summary>
+    public string? SelectedPath { get => _selectedPath; set { if (_selectedPath == value) return; _selectedPath = value; InvalidateVisual(); } }
 
     public TreemapView()
     {
@@ -126,6 +132,7 @@ public sealed class TreemapView : FrameworkElement
                 DrawLabel(dc, node, new Rect(inner.X + 8, inner.Y + 6, inner.Width - 14, inner.Height - 10), textColor, depth, grew ? delta : null, oneLine: false);
             }
             if (grew) dc.DrawRoundedRectangle(null, GrowthPen, new Rect(inner.X + 1.5, inner.Y + 1.5, Math.Max(0, inner.Width - 3), Math.Max(0, inner.Height - 3)), radius, radius);
+            if (!node.IsOther && node.Path == _selectedPath) dc.DrawRoundedRectangle(null, SelectPen, new Rect(inner.X + 1.5, inner.Y + 1.5, Math.Max(0, inner.Width - 3), Math.Max(0, inner.Height - 3)), radius, radius);
             if (ReferenceEquals(node, _hover)) dc.DrawRoundedRectangle(null, HoverPen, inner, radius, radius);
         }
     }
@@ -229,6 +236,14 @@ public sealed class TreemapView : FrameworkElement
         return null;
     }
 
+    /// <summary>The tile to talk about: for „N smaller ones“ the folder they are in.</summary>
+    private NodeDto? NodeAt(Point p)
+    {
+        var n = HitAt(p);
+        if (n?.IsOther != true) return n;
+        return _hits.Select(h => h.N).FirstOrDefault(x => !x.IsOther && x.Path == n.Path);
+    }
+
     /// <summary>The top-level tile under the point (the one a double click opens).</summary>
     private NodeDto? TopAt(Point p)
     {
@@ -250,11 +265,15 @@ public sealed class TreemapView : FrameworkElement
             {
                 Hovered?.Invoke(n);
                 ToolTip = n.IsOther ? $"{Loc.F("Other", n.Name.Trim('(', ')'))}\n{Loc.Size(n.Size)}"
-                    : $"{n.Path}\n{Loc.Size(n.Size)}{(n.IsDir ? " · " + Loc.F("Files", n.Files) : "")}\n{Loc.Date(n.Modified)}";
+                    : $"{n.Path}\n{Loc.Size(n.Size)}{(n.IsDir ? " · " + Loc.F("Files", n.Files) : "")}\n{Loc.Date(n.Modified)}" + About(n.Path);
             }
             else ToolTip = null;
         }
     }
+
+    /// <summary>The last line of the tip: what Windows or which program it belongs to.</summary>
+    internal static string About(string path) =>
+        Core.Cleanup.Advisor.Of(path) is { Kind: not "other" } a ? $"\n{MainWindow.KindName(a.Kind)} – {MainWindow.RiskName(a.Risk)}" : "";
 
     protected override void OnMouseLeave(MouseEventArgs e)
     {
@@ -272,12 +291,13 @@ public sealed class TreemapView : FrameworkElement
             if (n is { IsDir: false } || n?.IsOther == true) n = TopAt(e.GetPosition(this));
             if (n is { IsDir: true, IsOther: false }) Opened?.Invoke(n);
         }
+        else if (NodeAt(e.GetPosition(this)) is { } one) Selected?.Invoke(one);
     }
 
     protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)
     {
-        var n = HitAt(e.GetPosition(this));
-        if (n is not null && !n.IsOther) ContextRequested?.Invoke(n, e.GetPosition(this));
+        var n = NodeAt(e.GetPosition(this));
+        if (n is not null) ContextRequested?.Invoke(n, e.GetPosition(this));
         e.Handled = true;
     }
 }

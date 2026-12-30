@@ -13,6 +13,10 @@ public sealed class SunburstView : FrameworkElement
     private NodeDto? _hover;
 
     public event Action<NodeDto>? Opened;
+    public event Action<NodeDto>? Selected;
+    private string? _selectedPath;
+    public string? SelectedPath { get => _selectedPath; set { if (_selectedPath == value) return; _selectedPath = value; InvalidateVisual(); } }
+    private static readonly Pen SelectPen = new(Palette.Brush(Color.FromRgb(0xFF, 0xD6, 0x0A)), 3);
     public event Action<NodeDto, Point>? ContextRequested;
 
     public NodeDto? Root
@@ -67,7 +71,7 @@ public sealed class SunburstView : FrameworkElement
             var r1 = r0 + ring - 2;
             var color = Palette.Shade(Palette.Of(k.IsOther ? 0 : k.Category), 1.0 - level * 0.1);
             var geo = Segment(c, r0, r1, a, a + span - (span > 1 ? 0.4 : 0));
-            dc.DrawGeometry(Palette.Brush(color), ReferenceEquals(k, _hover) ? new Pen(Brushes.White, 2) : null, geo);
+            dc.DrawGeometry(Palette.Brush(color), ReferenceEquals(k, _hover) ? new Pen(Brushes.White, 2) : !k.IsOther && k.Path == _selectedPath ? SelectPen : null, geo);
             _hits.Add((k, r0, r1, a, a + span));
             if (k.IsDir && !k.IsOther) Draw(dc, k, c, inner, ring, a, a + span, level + 1, levels);
             a += span;
@@ -116,13 +120,15 @@ public sealed class SunburstView : FrameworkElement
         var n = HitAt(e.GetPosition(this));
         if (ReferenceEquals(n, _hover)) return;
         _hover = n;
-        ToolTip = n is null ? null : n.IsOther ? Loc.Size(n.Size) : $"{n.Path}\n{Loc.Size(n.Size)}";
+        ToolTip = n is null ? null : n.IsOther ? Loc.Size(n.Size) : $"{n.Path}\n{Loc.Size(n.Size)}" + TreemapView.About(n.Path);
         InvalidateVisual();
     }
 
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2 && HitAt(e.GetPosition(this)) is { IsDir: true, IsOther: false } n) Opened?.Invoke(n);
+        if (HitAt(e.GetPosition(this)) is not { IsOther: false } n) return;
+        if (e.ClickCount == 1) Selected?.Invoke(n);
+        else if (e.ClickCount == 2 && n.IsDir) Opened?.Invoke(n);
     }
 
     protected override void OnMouseRightButtonUp(MouseButtonEventArgs e)

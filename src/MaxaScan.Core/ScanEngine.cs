@@ -332,7 +332,14 @@ public sealed class ScanEngine : IScanSource, IDisposable
             if (s.Info.Network is not null) return new List<HiddenItem>();
             FileIndex? ix;
             lock (s.Lock) ix = s.Index;
-            lock (s.Lock) return HiddenSpace.Measure(ix, s.Info.Root);
+            List<HiddenItem> items;
+            lock (s.Lock) items = HiddenSpace.Measure(ix, s.Info.Root);
+            // Only what this list knows of: the window and the service each have their own quarantine.
+            var root = s.Info.Root;
+            var mine = Quarantine.Items().Where(q => string.Equals(Path.GetPathRoot(q.StoredPath), root, StringComparison.OrdinalIgnoreCase)).ToList();
+            if (mine.Count > 0)
+                items.Add(new HiddenItem { Kind = "quarantine", Path = Path.Combine(root, Quarantine.FolderName), Size = mine.Sum(q => q.Size), Targets = mine.Select(q => q.Id).ToList() });
+            return items.OrderByDescending(i => i.Size).ToList();
         }, ct);
 
     public Task<Forecast> ForecastAsync(string volume, CancellationToken ct = default) => Task.FromResult(Monitor.Forecast(volume));
@@ -348,6 +355,80 @@ public sealed class ScanEngine : IScanSource, IDisposable
         foreach (var v in paths.Select(p => Path.GetPathRoot(p)?.TrimEnd('\\') ?? "").Distinct()) if (v.Length > 0) Refresh(v);
         return r;
     }, ct);
+
+    // ---- cleaning ----
+
+    private readonly Dictionary<string, CleanJob> _jobs = new();
+
+    /// <summary>A cleaning runs now (the service does not update itself in the middle of it).</summary>
+    public bool Cleaning { get { lock (_jobs) return _jobs.Values.Any(j => j.Running); } }
+
+    public Task<CleanJob?> CleanStatusAsync(string id, CancellationToken ct = default)
+    {
+        lock (_jobs) return Task.FromResult(_jobs.GetValueOrDefault(id));
+    }
+
+    public Task<CleanJob> CleanAsync(List<CleanTarget> targets, string by, CancellationToken ct = default)
+    {
+        // Refused at once: what is not a place with a cleaning of its own. The rest is checked again before each step.
+        if (targets.Count == 0 || targets.Any(t => t.Kind != "quarantine" && !Advisor.Of(t.Path).CanClean)) throw new CleanException("protected");
+        var job = new CleanJob { Id = Guid.NewGuid().ToString("N") };
+        lock (_jobs)
+        {
+            if (_jobs.Values.Any(j => j.Running)) throw new CleanException("clean-busy");
+            foreach (var old in _jobs.Keys.SkipLast(20).ToList()) _jobs.Remove(old);
+            _jobs[job.Id] = job;
+        }
+        _ = Task.Factory.StartNew(() => DoClean(job, targets, by), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        return Task.FromResult(job);
+    }
+
+    private void DoClean(CleanJob job, List<CleanTarget> targets, string by)
+    {
+        void Try(string what, Func<(long Freed, int Skipped)> work)
+        {
+            var before = job.Freed;
+            try
+            {
+                var (freed, skipped) = work();
+                job.Freed = before + freed;
+                job.Skipped += skipped;
+                Quarantine.LogClean(what, freed, by);
+                _log?.Invoke($"cleaned {what}: {freed:N0} bytes, {skipped} left, by {by}");
+            }
+            catch (Exception ex)
+            {
+                job.Error ??= ex is CleanException ? ex.Message : "clean-failed";
+                _log?.Invoke($"cleaning {what}: {ex.Message}");
+            }
+        }
+        try
+        {
+            var elevate = !Cleaner.IsElevated;
+            var admin = new List<CleanTarget>();
+            foreach (var t in targets)
+            {
+                job.Kind = t.Kind;
+                var start = job.Freed;
+                if (t.Kind == "quarantine") Try("quarantine " + t.Path, () => Quarantine.PurgeNow(t.Path, by, f => job.Freed = start + f));
+                else if (elevate && Advisor.Of(t.Path).NeedsAdmin) admin.Add(t);
+                else Try(t.Path, () => Cleaner.Run(t, _isServer, f => job.Freed = start + f, CancellationToken.None));
+            }
+            if (admin.Count > 0)
+            {
+                job.Kind = admin[0].Kind;
+                Try(string.Join(", ", admin.Select(t => t.Path)), () => (Cleaner.RunElevated(admin, CancellationToken.None), 0));
+            }
+        }
+        finally { job.Running = false; }
+        // The tiles must show the freed space: from the journal, or with a new scan where there is none.
+        foreach (var v in targets.Where(t => t.Path.Length > 2).Select(t => Path.GetPathRoot(t.Path)?.TrimEnd('\\') ?? "").Where(v => v.Length == 2).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            VolumeState? s;
+            lock (_volumes) if (!_volumes.TryGetValue(v, out s) || s.Index is null) continue;
+            if (s.Updater is not null) Refresh(v); else _ = ScanAsync(v);
+        }
+    }
 
     /// <summary>Takes a deleted file or folder (with everything in it) out of the index at once, without a new scan.</summary>
     private void RemoveFromIndex(string path)

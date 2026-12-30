@@ -103,6 +103,10 @@ public partial class App : Application
             };
             t0.Start();
         }
+        // Developer use: MaxaScan.exe --scan C: --demo <folder> [select:<path>] [ask:<path>] [clean] [quarantine] [server:C] [lang:de] [view:tiles|sun|list] – pictures of the
+        // window with a tile chosen, of the question before deleting and of „Help me free some space“, after one scan.
+        var demo = Array.IndexOf(args, "--demo");
+        if (demo >= 0 && demo + 1 < args.Length) _ = _main.DemoAsync(args[demo + 1], args[(demo + 2)..]).ContinueWith(_ => Dispatcher.BeginInvoke(ExitApp), TaskScheduler.Default);
         Updater.MarkHealthy(AppPaths.UserDir);
 
         try
@@ -223,10 +227,12 @@ public partial class App : Application
     {
         var root = (FrameworkElement)w.Content;
         var dpi = System.Windows.Media.VisualTreeHelper.GetDpi(w);
-        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(root.ActualWidth * dpi.DpiScaleX), (int)(root.ActualHeight * dpi.DpiScaleY),
+        // With the margins: they are around the content, not in its size.
+        double width = root.ActualWidth + root.Margin.Left + root.Margin.Right, height = root.ActualHeight + root.Margin.Top + root.Margin.Bottom;
+        var bmp = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(width * dpi.DpiScaleX), (int)(height * dpi.DpiScaleY),
             dpi.PixelsPerInchX, dpi.PixelsPerInchY, System.Windows.Media.PixelFormats.Pbgra32);
         var bg = new System.Windows.Media.DrawingVisual();
-        using (var dc = bg.RenderOpen()) dc.DrawRectangle(w.Background, null, new Rect(0, 0, root.ActualWidth, root.ActualHeight));
+        using (var dc = bg.RenderOpen()) dc.DrawRectangle(w.Background, null, new Rect(0, 0, width, height));
         bmp.Render(bg);
         bmp.Render(root);
         var enc = new System.Windows.Media.Imaging.PngBitmapEncoder();

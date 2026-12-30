@@ -103,6 +103,42 @@ public static class Dialogs
         return ok;
     }
 
+    /// <summary>
+    /// The question before something is removed: how risky, what it is and what may go wrong. For what is dangerous
+    /// the button works only after „I understand the risk“ is ticked; Enter always means no.
+    /// </summary>
+    public static bool AskRisk(Window owner, string title, Core.Cleanup.Risk risk, string text, IEnumerable<string> tips)
+    {
+        var w = new DarkWindow(owner, title, 600, 300, resizable: false) { SizeToContent = SizeToContent.Height, MaxHeight = 760 };
+        var body = new StackPanel { Margin = new Thickness(22, 14, 22, 18) };
+        body.Children.Add(MainWindow.RiskLine(risk));
+        body.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 12, 0, 0) });
+        var why = new StackPanel();
+        foreach (var t in tips)
+            why.Children.Add(new TextBlock { Text = t, TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new Thickness(0, why.Children.Count == 0 ? 0 : 8, 0, 0) });
+        body.Children.Add(new Border
+        {
+            Margin = new Thickness(0, 14, 0, 0), Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(8), Background = DarkWindow.R("Card"),
+            BorderBrush = MainWindow.RiskBrush(risk), BorderThickness = new Thickness(1), Child = new ScrollViewer { Content = why, MaxHeight = 260, VerticalScrollBarVisibility = ScrollBarVisibility.Auto },
+        });
+        var ok = false;
+        var yes = DarkWindow.Btn(Loc.T("Yes"), (_, _) => { ok = true; w.Close(); }, primary: risk < Core.Cleanup.Risk.Danger);
+        var no = DarkWindow.Btn(Loc.T("No"), (_, _) => w.Close(), primary: risk >= Core.Cleanup.Risk.Danger);
+        no.IsCancel = no.IsDefault = true;
+        if (risk >= Core.Cleanup.Risk.Danger)
+        {
+            yes.IsEnabled = false;
+            var understand = new CheckBox { Content = new TextBlock { Text = Loc.T("Understand"), TextWrapping = TextWrapping.Wrap }, Foreground = DarkWindow.R("Fg"), Margin = new Thickness(0, 14, 0, 0) };
+            understand.Checked += (_, _) => yes.IsEnabled = true;
+            understand.Unchecked += (_, _) => yes.IsEnabled = false;
+            body.Children.Add(understand);
+        }
+        body.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 18, 0, 0), Children = { yes, no } });
+        w.Content = body;
+        w.ShowDialog();
+        return ok;
+    }
+
     public static void Info(Window? owner, string title, string text)
     {
         var w = new DarkWindow(owner, title, 520, 260, resizable: false) { SizeToContent = SizeToContent.Height };
@@ -156,6 +192,20 @@ public sealed class SearchWindow : DarkWindow
         w._path.Text = folder;
         w.Title = Loc.T("SearchTitle") + " — " + folder;
         w.Loaded += (_, _) => { w._ai.Focus(); w._ai.SelectAll(); };
+        return w;
+    }
+
+    /// <summary>The biggest files in a folder, or only those not changed for some days.</summary>
+    public static SearchWindow InFolder(MainWindow main, IScanSource source, string? volume, string folder, int? olderDays)
+    {
+        var w = new SearchWindow(main, source, volume, "");
+        w.Title = Loc.T("SearchTitle") + " — " + folder;
+        var f = new SearchFilter
+        {
+            PathContains = folder.TrimEnd('\\') + "\\", Folders = false, Volume = volume, ModifiedBefore = olderDays is { } d ? DateTime.Now.AddDays(-d) : null,
+        };
+        w.Preset(f);
+        w.Loaded += async (_, _) => await w.RunAsync(f);
         return w;
     }
 
@@ -451,50 +501,6 @@ public sealed class GrowthWindow : DarkWindow
     }
 }
 
-// ---------------- Hidden space ----------------
-
-public sealed class CleanWindow : DarkWindow
-{
-    public CleanWindow(MainWindow main, IScanSource source, VolumeInfo v)
-        : base(main, $"{Loc.T("CleanTitle")} — {source.DisplayName} {v.Id}", 760, 560)
-    {
-        UseScroll();
-        Loaded += async (_, _) =>
-        {
-            Body.Children.Add(Label("…", muted: true));
-            try
-            {
-                var items = await source.HiddenAsync(v.Id);
-                Body.Children.Clear();
-                Body.Children.Add(Label(Loc.T(v.Network is null ? "CleanNote" : "NetNoHidden"), 12, muted: true));
-                Body.Children.Add(new Border { Height = 10 });
-                foreach (var h in items.OrderByDescending(h => h.Size))
-                {
-                    var card = new Border { Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 0, 6), CornerRadius = new CornerRadius(8), Background = R("Card"), BorderBrush = R("Line"), BorderThickness = new Thickness(1) };
-                    var dp = new DockPanel();
-                    var size = Label(Loc.Size(h.Size), bold: true);
-                    DockPanel.SetDock(size, Dock.Right);
-                    dp.Children.Add(size);
-                    var p = new StackPanel();
-                    var title = Loc.T("Hid_" + h.Kind);
-                    p.Children.Add(Label(title.StartsWith("Hid_") ? h.Kind : title));
-                    p.Children.Add(Label(h.Path + (h.Note.Length > 0 ? " · " + h.Note : ""), 11.5, muted: true));
-                    dp.Children.Add(p);
-                    card.Child = dp;
-                    if (source is ScanEngine && Directory.Exists(h.Path))
-                    {
-                        card.Cursor = Cursors.Hand;
-                        var path = h.Path;
-                        card.MouseLeftButtonUp += (_, _) => { try { Process.Start("explorer.exe", $"\"{path}\""); } catch { } };
-                    }
-                    Body.Children.Add(card);
-                }
-            }
-            catch (Exception ex) { Body.Children.Clear(); Body.Children.Add(Label(MainWindow.ErrorText(ex), muted: true)); }
-        };
-    }
-}
-
 // ---------------- Quarantine and delete log ----------------
 
 public sealed class QuarantineWindow : DarkWindow
@@ -505,8 +511,20 @@ public sealed class QuarantineWindow : DarkWindow
         : base(main, $"{Loc.T("QuarantineTitle")} — {source.DisplayName}", 980, 680)
     {
         _source = source;
+        _main = main;
         UseScroll();
         Loaded += async (_, _) => await FillAsync();
+    }
+
+    private readonly MainWindow _main;
+
+    private async Task PurgeAsync(string id, long size, IEnumerable<string> paths)
+    {
+        var list = paths.ToList();
+        var text = Loc.Size(size) + "\n" + string.Join("\n", list.Take(8)) + (list.Count > 8 ? $"\n… +{list.Count - 8}" : "") + "\n\n" + Loc.T("ForGood");
+        if (!Dialogs.AskRisk(this, Loc.T("PurgeAll"), Core.Cleanup.Risk.Danger, text, [MainWindow.KindTip("quarantine")])) return;
+        await _main.CleanNowAsync(this, _source, [new CleanTarget { Kind = "quarantine", Path = id }], _ => { });
+        await FillAsync();
     }
 
     private async Task FillAsync()
@@ -516,6 +534,13 @@ public sealed class QuarantineWindow : DarkWindow
         {
             var items = await _source.QuarantineAsync();
             if (items.Count == 0) Body.Children.Add(Label(Loc.T("QEmpty"), muted: true));
+            else
+            {
+                Body.Children.Add(Label(Loc.T("QuarNote"), 12, muted: true));
+                var all = Row(Btn(Loc.T("PurgeAll") + "  " + Loc.Size(items.Sum(q => q.Size)), async (_, _) => await PurgeAsync("", items.Sum(q => q.Size), items.Select(q => q.OriginalPath)), primary: true));
+                all.Margin = new Thickness(0, 10, 0, 12);
+                Body.Children.Add(all);
+            }
             foreach (var q in items.OrderByDescending(q => q.DeletedUtc))
             {
                 var card = new Border { Padding = new Thickness(12, 10, 12, 10), Margin = new Thickness(0, 0, 0, 6), CornerRadius = new CornerRadius(8), Background = R("Card"), BorderBrush = R("Line"), BorderThickness = new Thickness(1) };
@@ -532,6 +557,10 @@ public sealed class QuarantineWindow : DarkWindow
                     await FillAsync();
                 });
                 restore.Height = 30;
+                var purge = Btn(Loc.T("PurgeOne"), async (_, _) => await PurgeAsync(id, q.Size, [q.OriginalPath]));
+                purge.Height = 30;
+                DockPanel.SetDock(purge, Dock.Right);
+                dp.Children.Add(purge);
                 DockPanel.SetDock(restore, Dock.Right);
                 dp.Children.Add(restore);
                 var p = new StackPanel();
@@ -668,7 +697,7 @@ public sealed class SettingsWindow : DarkWindow
 
         // How the program works – the whole help in one place, at the top of the settings.
         Body.Children.Add(Section(Loc.T("HelpTitle").ToUpper(Loc.Culture)));
-        var help = new TextBlock { Text = string.Join("\n\n", Enumerable.Range(1, 10).Select(i => Loc.T("Help_" + i))), TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18, Foreground = (System.Windows.Media.Brush)FindResource("Fg") };
+        var help = new TextBlock { Text = string.Join("\n\n", new[] { 1, 2, 11, 3, 4, 5, 6, 7, 8, 9, 10 }.Select(i => Loc.T("Help_" + i))), TextWrapping = TextWrapping.Wrap, FontSize = 12, LineHeight = 18, Foreground = (System.Windows.Media.Brush)FindResource("Fg") };
         var helpBox = new System.Windows.Controls.Expander
         {
             Header = new TextBlock { Text = Loc.T("HelpOpen"), Foreground = (System.Windows.Media.Brush)FindResource("Accent"), FontSize = 12.5 },

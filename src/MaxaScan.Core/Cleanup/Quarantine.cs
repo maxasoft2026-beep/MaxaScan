@@ -11,6 +11,8 @@ namespace MaxaScan.Core.Cleanup;
 public sealed class Quarantine
 {
     public const string FolderName = ".MaxaScan-Quarantine";
+    /// <summary>After the path of what is never moved or deleted (<see cref="Advisor.MayDelete"/>); the window has a text for it.</summary>
+    public const string ProtectedMark = " – protected";
     private readonly string _dataDir;
     private readonly object _lock = new();
 
@@ -35,6 +37,7 @@ public sealed class Quarantine
                 var path = Path.GetFullPath(raw);
                 try
                 {
+                    if (!Advisor.MayDelete(path)) { result.Failed.Add(path + ProtectedMark); continue; }
                     var isDir = Directory.Exists(path);
                     if (!isDir && !File.Exists(path)) { result.Failed.Add(path + " – not found"); continue; }
                     var root = Path.GetPathRoot(path)!;
@@ -107,7 +110,25 @@ public sealed class Quarantine
         {
             expired = JsonStore.LoadOrNew<List<QuarantineItem>>(ListFile).Where(i => i.ExpiresUtc <= t && _purging.Add(i.Id)).ToList();
         }
+        return DeleteForGood(expired, by, null).Count;
+    }
+
+    /// <summary>Deletes for good before the time is up, to free the space now: one item, or everything for an empty id.</summary>
+    public (long Freed, int Left) PurgeNow(string id, string by, Action<long>? progress = null)
+    {
+        List<QuarantineItem> chosen;
+        lock (_lock)
+        {
+            chosen = JsonStore.LoadOrNew<List<QuarantineItem>>(ListFile).Where(i => (id.Length == 0 || i.Id == id) && _purging.Add(i.Id)).ToList();
+        }
+        var (count, freed) = DeleteForGood(chosen, by, progress);
+        return (freed, chosen.Count - count);
+    }
+
+    private (int Count, long Freed) DeleteForGood(List<QuarantineItem> expired, string by, Action<long>? progress)
+    {
         var purged = 0;
+        long freed = 0;
         foreach (var item in expired)
         {
             var gone = false;
@@ -122,9 +143,11 @@ public sealed class Quarantine
                 JsonStore.Save(ListFile, list);
                 Log("purge", item.OriginalPath, item.Size, by);
                 purged++;
+                freed += item.Size;
             }
+            progress?.Invoke(freed);
         }
-        return purged;
+        return (purged, freed);
     }
 
     /// <summary>True when the stored file or folder is no longer there.</summary>
@@ -182,6 +205,9 @@ public sealed class Quarantine
                 .Where(e => e is not null).Select(e => e!).ToList();
         }
     }
+
+    /// <summary>A cleaning (not through the quarantine) in the same log.</summary>
+    public void LogClean(string path, long size, string by) { lock (_lock) Log("clean", path, size, by); }
 
     private void Log(string action, string path, long size, string by) =>
         JsonStore.AppendLine(LogFile, new DeleteLogEntry

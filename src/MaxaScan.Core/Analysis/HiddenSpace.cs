@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text.RegularExpressions;
+using MaxaScan.Core.Cleanup;
 using MaxaScan.Core.Index;
 using MaxaScan.Core.Model;
 
@@ -7,7 +8,7 @@ namespace MaxaScan.Core.Analysis;
 
 /// <summary>
 /// Space that is easy to miss: recycle bins of all users, shadow copies, the Windows Update cache,
-/// hiberfil.sys, pagefile.sys, temporary folders and old installers. Only measured here – nothing is deleted.
+/// the previous Windows, hiberfil.sys, pagefile.sys, temporary folders, browser caches. Only measured here – cleaning is in Cleanup.Cleaner.
 /// </summary>
 public static class HiddenSpace
 {
@@ -39,7 +40,33 @@ public static class HiddenSpace
             if (s > 0) items.Add(new HiddenItem { Kind = kind, Path = path, Size = s, Note = note });
         }
 
+        // Temporary files: also how much of it is old enough to be cleaned.
+        void AddTemp(string path)
+        {
+            var i = index?.Find(path) ?? -1;
+            if (i < 0) { Add("temp", path); return; }
+            if (index!.Size(i) <= (10 << 20)) return;
+            var cutoff = (DateTime.UtcNow - Cleaner.TempAge).ToFileTimeUtc();
+            long old = 0;
+            var stack = new Stack<int>();
+            stack.Push(i);
+            while (stack.Count > 0)
+            {
+                var k = stack.Pop();
+                if (!index.IsDir(k)) { if (index.ModifiedFileTime(k) < cutoff) old += index.Size(k); }
+                else for (var c = index.FirstChild(k); c >= 0; c = index.NextSibling(c)) stack.Push(c);
+            }
+            items.Add(new HiddenItem { Kind = "temp", Path = path, Size = index.Size(i), Cleanable = old });
+        }
+
         Add("recycle", drive + "$Recycle.Bin");
+        // The previous Windows and what an upgrade left behind.
+        try
+        {
+            foreach (var d in new DirectoryInfo(drive).EnumerateDirectories("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = true }))
+                if (Advisor.Of(d.FullName) is { Kind: "windowsold" or "winsetup" } a) Add(a.Kind, d.FullName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         Add("hiberfil", drive + "hiberfil.sys");
         Add("pagefile", drive + "pagefile.sys");
         Add("swapfile", drive + "swapfile.sys");
@@ -47,7 +74,11 @@ public static class HiddenSpace
         if (windows.StartsWith(drive, StringComparison.OrdinalIgnoreCase))
         {
             Add("wucache", Path.Combine(windows, "SoftwareDistribution", "Download"));
-            Add("temp", Path.Combine(windows, "Temp"));
+            AddTemp(Path.Combine(windows, "Temp"));
+            Add("dump", Path.Combine(windows, "MEMORY.DMP"));
+            Add("dump", Path.Combine(windows, "LiveKernelReports"));
+            Add("dump", Path.Combine(windows, "Panther", "monitor"));
+            Add("winsxs", Path.Combine(windows, "WinSxS"));
             Add("installers", Path.Combine(windows, "Installer"), "msi");
         }
         // Temporary folders of every user profile on this drive.
@@ -58,15 +89,39 @@ public static class HiddenSpace
                 foreach (var u in index.Children(users))
                 {
                     if (!index.IsDir(u)) continue;
-                    var temp = Path.Combine(index.FullPath(u), "AppData", "Local", "Temp");
-                    var t = index.Find(temp);
-                    if (t >= 0 && index.Size(t) > (10 << 20)) items.Add(new HiddenItem { Kind = "temp", Path = temp, Size = index.Size(t) });
+                    var home = index.FullPath(u);
+                    AddTemp(Path.Combine(home, "AppData", "Local", "Temp"));
+                    foreach (var (folder, profiles) in Browsers)
+                    {
+                        var data = Path.Combine(home, folder);
+                        if (index.Find(data) is not (>= 0 and var b)) continue;
+                        var caches = index.Children(b).Where(index.IsDir).SelectMany(p => profiles.Select(c => Path.Combine(index.FullPath(p), c)))
+                            .Where(c => index.Find(c) >= 0 && Advisor.Of(c).Kind == "browsercache").ToList();
+                        var size = caches.Sum(c => index.Size(index.Find(c)));
+                        if (size > (10 << 20)) items.Add(new HiddenItem { Kind = "browsercache", Path = data, Size = size, Targets = caches });
+                    }
+                    var down = index.Find(Path.Combine(home, "Downloads"));
+                    if (down >= 0 && index.Size(down) > (100 << 20)) items.Add(new HiddenItem { Kind = "downloads", Path = index.FullPath(down), Size = index.Size(down) });
                 }
         }
         var shadow = ShadowStorage(drive.TrimEnd('\\'));
         if (shadow > 0) items.Add(new HiddenItem { Kind = "shadow", Path = drive + "System Volume Information", Size = shadow });
         return items.OrderByDescending(i => i.Size).ToList();
     }
+
+    /// <summary>Where browsers keep their profiles, and the cache folders in each profile (not passwords, bookmarks or history).</summary>
+    private static readonly (string Folder, string[] Caches)[] Browsers =
+    [
+        (@"AppData\Local\Google\Chrome\User Data", ["Cache", "Code Cache", "GPUCache"]),
+        (@"AppData\Local\Microsoft\Edge\User Data", ["Cache", "Code Cache", "GPUCache"]),
+        (@"AppData\Local\BraveSoftware\Brave-Browser\User Data", ["Cache", "Code Cache", "GPUCache"]),
+        (@"AppData\Local\Vivaldi\User Data", ["Cache", "Code Cache", "GPUCache"]),
+        (@"AppData\Local\Mozilla\Firefox\Profiles", ["cache2"]),
+    ];
+
+    /// <summary>What a cleaning can really free (old servers do not say it themselves).</summary>
+    public static long CanFree(IEnumerable<HiddenItem> items) =>
+        items.Where(h => h.Kind is "recycle" or "temp" or "wucache" or "windowsold" or "winsetup" or "browsercache" or "dump" or "quarantine").Sum(h => h.Cleanable ?? h.Size);
 
     /// <summary>Space used by shadow copies (vssadmin, administrators only). 0 if unknown.</summary>
     public static long ShadowStorage(string volume)

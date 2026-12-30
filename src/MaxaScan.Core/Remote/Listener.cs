@@ -130,6 +130,7 @@ public static class Dispatcher
         public long SinceId { get; set; }
         public string Id { get; set; } = "";
         public List<string> Paths { get; set; } = new();
+        public List<CleanTarget> Targets { get; set; } = new();
     }
 
     public static async Task<Response> HandleAsync(ScanEngine e, Request r, string who, CancellationToken ct)
@@ -148,6 +149,8 @@ public static class Dispatcher
             case "forecast": return Response.Of(await e.ForecastAsync(A().Volume, ct));
             case "alerts": return Response.Of(await e.AlertsAsync(A().SinceId, ct));
             case "delete": return Response.Of(await e.DeleteAsync(A().Paths, who, ct));
+            case "clean": return Response.Of(await e.CleanAsync(A().Targets, who, ct));
+            case "clean-status": return Response.Of(await e.CleanStatusAsync(A().Id, ct));
             case "quarantine": return Response.Of(await e.QuarantineAsync(ct));
             case "restore": return Response.Of(await e.RestoreAsync(A().Id, who, ct));
             case "deletelog": return Response.Of(await e.DeleteLogAsync(ct));

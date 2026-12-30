@@ -15,6 +15,7 @@ using MaxaScan.Core.Update;
 //   MaxaScan.Service.exe --install / --uninstall   register / remove the Windows service and the firewall rule
 //   MaxaScan.Service.exe --data-info <file>    for the uninstaller: is there saved data, what is in quarantine
 //   MaxaScan.Service.exe --clean [data] [quarantine]   for the uninstaller: logs and update files; also the data
+//   MaxaScan.Service.exe --clean-now <kind> <path> …   the window's cleaning that needs administrator rights
 //   MaxaScan.Service.exe --test-data <dir> [port]  run in a console with its own data folder (developer use)
 
 var testIndex = Array.IndexOf(args, "--test-data");
@@ -65,6 +66,8 @@ if (args.Contains("--clean"))
     return 0;
 }
 
+if (Array.IndexOf(args, "--clean-now") is var cn and >= 0) return MaxaScan.Core.Cleanup.Cleaner.HelperMain(args[(cn + 1)..]);
+
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService(o => o.ServiceName = "MaxaScan");
 builder.Services.AddSingleton(new Options(dataDir, bind, port));
@@ -113,7 +116,7 @@ sealed class Worker(Options options, ILogger<Worker> logger) : BackgroundService
         var healthy = false;
         var updater = new Updater(options.DataDir, "MaxaScan", Log);
         // The service updates only while no scan runs and no window is open; the installer restarts it within seconds.
-        var updates = UpdateLoop(updater, () => Updater.WindowOpen() || serving && engine.Volumes().Any(v => v.State == "scanning"), ct);
+        var updates = UpdateLoop(updater, () => Updater.WindowOpen() || engine.Cleaning || serving && engine.Volumes().Any(v => v.State == "scanning"), ct);
         while (!ct.IsCancellationRequested)
         {
             if (serving) try

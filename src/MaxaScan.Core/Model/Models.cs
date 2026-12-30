@@ -121,10 +121,33 @@ public sealed class GrowthReport
 
 public sealed class HiddenItem
 {
-    public string Kind { get; set; } = "";     // recycle, shadow, wucache, hiberfil, pagefile, temp, installers
+    public string Kind { get; set; } = "";     // a kind of Cleanup.Advisor
     public string Path { get; set; } = "";
     public long Size { get; set; }
     public string Note { get; set; } = "";
+    /// <summary>The places to clean when they are not simply <see cref="Path"/> (the caches of one browser).</summary>
+    public List<string>? Targets { get; set; }
+    /// <summary>What of the size the cleaning would take (temporary files: only the old ones). Null: all of it.</summary>
+    public long? Cleanable { get; set; }
+}
+
+/// <summary>One place to clean: what it is and where. Checked again by the computer that cleans.</summary>
+public sealed class CleanTarget
+{
+    public string Kind { get; set; } = "";
+    public string Path { get; set; } = "";
+}
+
+/// <summary>A cleaning in progress; it may take minutes, so it is started and then asked about.</summary>
+public sealed class CleanJob
+{
+    public string Id { get; set; } = "";
+    public bool Running { get; set; } = true;
+    public string Kind { get; set; } = "";
+    public long Freed { get; set; }
+    public int Skipped { get; set; }
+    /// <summary>The first error, a key of the texts of the window („Err_…“).</summary>
+    public string? Error { get; set; }
 }
 
 public sealed class Forecast
@@ -167,7 +190,7 @@ public sealed class QuarantineItem
 public sealed class DeleteLogEntry
 {
     public DateTime TimeUtc { get; set; }
-    public string Action { get; set; } = "";   // quarantine, restore, purge
+    public string Action { get; set; } = "";   // quarantine, restore, purge, clean
     public string Path { get; set; } = "";
     public long Size { get; set; }
     public string By { get; set; } = "";

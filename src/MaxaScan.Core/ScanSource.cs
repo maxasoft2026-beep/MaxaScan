@@ -18,6 +18,10 @@ public interface IScanSource
     Task<Forecast> ForecastAsync(string volume, CancellationToken ct = default);
     Task<List<AlertDto>> AlertsAsync(long sinceId, CancellationToken ct = default);
     Task<DeleteResult> DeleteAsync(List<string> paths, string by, CancellationToken ct = default);
+    /// <summary>Starts a cleaning (for good, not through the quarantine); the answer comes at once, the work goes on.</summary>
+    Task<CleanJob> CleanAsync(List<CleanTarget> targets, string by, CancellationToken ct = default);
+    /// <summary>How a cleaning is going; null when it is not known (any more).</summary>
+    Task<CleanJob?> CleanStatusAsync(string id, CancellationToken ct = default);
     Task<List<QuarantineItem>> QuarantineAsync(CancellationToken ct = default);
     Task<string> RestoreAsync(string id, string by, CancellationToken ct = default);
     Task<List<DeleteLogEntry>> DeleteLogAsync(CancellationToken ct = default);

@@ -55,6 +55,8 @@ public sealed class RemoteSource : IScanSource
     public Task<Forecast> ForecastAsync(string volume, CancellationToken ct = default) => Call<Forecast>("forecast", new { volume }, ct: ct);
     public Task<List<AlertDto>> AlertsAsync(long sinceId, CancellationToken ct = default) => Call<List<AlertDto>>("alerts", new { sinceId }, 10000, ct);
     public Task<DeleteResult> DeleteAsync(List<string> paths, string by, CancellationToken ct = default) => Call<DeleteResult>("delete", new { paths }, 120000, ct);
+    public Task<CleanJob> CleanAsync(List<CleanTarget> targets, string by, CancellationToken ct = default) => Call<CleanJob>("clean", new { targets }, 30000, ct);
+    public Task<CleanJob?> CleanStatusAsync(string id, CancellationToken ct = default) => Call<CleanJob?>("clean-status", new { id }, 15000, ct);
     public Task<List<QuarantineItem>> QuarantineAsync(CancellationToken ct = default) => Call<List<QuarantineItem>>("quarantine", null, ct: ct);
     public Task<string> RestoreAsync(string id, string by, CancellationToken ct = default) => Call<string>("restore", new { id }, 120000, ct);
     public Task<List<DeleteLogEntry>> DeleteLogAsync(CancellationToken ct = default) => Call<List<DeleteLogEntry>>("deletelog", null, ct: ct);

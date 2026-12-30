@@ -62,6 +62,9 @@ public partial class MainWindow : Window
         LoadRemotes();
         Tiles.Opened += Open;
         Sun.Opened += Open;
+        Tiles.Selected += SelectNode;
+        Sun.Selected += SelectNode;
+        List.SelectionChanged += (_, _) => { if (List.SelectedItem is ListRow { Node.IsOther: false } r) SelectNode(r.Node); };
         Tiles.ContextRequested += (n, p) => ShowMenu(n, Tiles);
         Sun.ContextRequested += (n, p) => ShowMenu(n, Sun);
         List.ContextMenuOpening += (_, e) =>
@@ -131,6 +134,7 @@ public partial class MainWindow : Window
         StatusVersion.Text = "MaxaScan " + AppPaths.Version;
         SetViewButtons();
         ShowFree();
+        ShowSelected();
         if (Toolbar.ActualWidth > 0) FitToolbar();
         BuildSources();
         UpdateTitle();
@@ -534,6 +538,7 @@ public partial class MainWindow : Window
         _canFree = null;
         _freeNetwork = false;
         ShowFree();
+        if (_selected is not null) SelectNode(null);
         ForecastBox.Visibility = Visibility.Collapsed;
     }
 
@@ -612,7 +617,7 @@ public partial class MainWindow : Window
             else ForecastBox.Visibility = Visibility.Collapsed;
             var hidden = await src.HiddenAsync(v.Id);
             if (!ReferenceEquals(src, _source)) return;
-            var can = hidden.Where(h => h.Kind is "recycle" or "temp" or "wucache" or "shadow").Sum(h => h.Size);
+            var can = Core.Analysis.HiddenSpace.CanFree(hidden);
             _canFree = v.Network is null ? can : null;
             _freeNetwork = v.Network is not null;
             ShowFree();
@@ -787,6 +792,7 @@ public partial class MainWindow : Window
         if (string.Equals(path, _path, StringComparison.OrdinalIgnoreCase)) return;
         _back.Push(_path);
         _path = path;
+        SelectNode(null);
         await LoadViewAsync();
     }
 
@@ -837,32 +843,6 @@ public partial class MainWindow : Window
 
     // ---------- actions ----------
 
-    private void ShowMenu(NodeDto n, FrameworkElement owner)
-    {
-        var menu = new ContextMenu();
-        void Add(string text, Action a)
-        {
-            var mi = new MenuItem { Header = text };
-            mi.Click += (_, _) => a();
-            menu.Items.Add(mi);
-        }
-        if (n.IsDir) Add(Loc.T("ZoomIn"), () => Open(n));
-        if (_source is ScanEngine)
-        {
-            Add(Loc.T("OpenFolder"), () => OpenPath(n.Path, select: true));
-            if (!n.IsDir) Add(Loc.T("OpenFile"), () => OpenPath(n.Path, select: false));
-        }
-        Add(Loc.T("CopyPath"), () => { try { Clipboard.SetText(n.Path); } catch { } });
-        menu.Items.Add(new Separator());
-        // Ask the AI about this folder (for a file: the folder it is in).
-        var folder = n.IsDir ? n.Path : System.IO.Path.GetDirectoryName(n.Path) ?? n.Path;
-        Add(Loc.T("AskAiHere"), () => SearchWindow.ForFolder(this, _source, CurrentVolume?.Id, folder.TrimEnd('\\')).Show());
-        menu.Items.Add(new Separator());
-        Add(Loc.T("Delete"), async () => await DeleteAsync(new List<NodeDto> { n }));
-        menu.PlacementTarget = owner;
-        menu.IsOpen = true;
-    }
-
     private static void OpenPath(string path, bool select)
     {
         try
@@ -871,28 +851,6 @@ public partial class MainWindow : Window
             else Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
         }
         catch { }
-    }
-
-    public async Task DeleteAsync(List<NodeDto> nodes)
-    {
-        var days = (await _source.GetSettingsAsync()).QuarantineDays;
-        var names = string.Join("\n", nodes.Take(8).Select(n => n.Path)) + (nodes.Count > 8 ? $"\n… +{nodes.Count - 8}" : "");
-        var size = Loc.Size(nodes.Sum(n => n.Size));
-        var text = Loc.F("DeleteAsk", names, size, days);
-        var clouds = nodes.Select(n => Core.Cleanup.CloudFolders.CloudOf(n.Path)).Where(c => c is not null).Distinct().ToList();
-        if (clouds.Count > 0) text += "\n\n⚠ " + Loc.F("DeleteCloud", string.Join(", ", clouds));
-        var shared = _source is ScanEngine && nodes.Any(n => NetworkVolumeOf(n.Path) is not null);
-        if (shared) text += "\n\n⚠ " + Loc.T("DeleteNetwork");
-        if (!Dialogs.Confirm(this, Loc.T("DeleteTitle"), text, danger: clouds.Count > 0 || shared)) return;
-        try
-        {
-            var r = await _source.DeleteAsync(nodes.Select(n => n.Path).ToList(), $"{Environment.UserName} @ {Environment.MachineName}");
-            StatusText.Text = Loc.F("DeleteDone", r.Done.Count, r.Failed.Count);
-            if (r.Failed.Count > 0) Dialogs.Info(this, Loc.T("DeleteTitle"), Loc.F("DeleteFailed", string.Join("\n", r.Failed.Take(10))));
-            await RefreshInfosAsync(all: false);
-            await LoadViewAsync();
-        }
-        catch (Exception ex) { ShowError(ex); }
     }
 
     private async void Scan_Click(object sender, RoutedEventArgs e)
@@ -1048,6 +1006,7 @@ public partial class MainWindow : Window
     public static string ErrorText(Exception ex)
     {
         var m = ex.Message;
+        if (m.StartsWith("Err_", StringComparison.Ordinal)) m = m[4..];
         if (ex is TimeoutException || m.StartsWith("timeout", StringComparison.Ordinal)) return Loc.T("Err_timeout");
         if (ex is System.Net.Sockets.SocketException) return Loc.T("Err_timeout");
         var key = "Err_" + m;

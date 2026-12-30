@@ -209,6 +209,17 @@ public class RemoteTests
         var hits = await remote.SearchAsync(new SearchFilter { Text = "*.iso", Volume = files.Path });
         Assert.Single(hits);
 
+        // Cleaning on the server: asked from here, done there; the protected places are refused by the server itself.
+        await remote.DeleteAsync([Path.Combine(files.Path, "big", "a.iso")], "test");
+        var job = await remote.CleanAsync([new CleanTarget { Kind = "quarantine", Path = "" }], "test");
+        for (var i = 0; i < 100 && job.Running; i++) { await Task.Delay(50); job = (await remote.CleanStatusAsync(job.Id))!; }
+        Assert.Equal((2_000_000L, null), (job.Freed, job.Error));
+        Assert.Null(await remote.CleanStatusAsync("no such job"));
+        var windows = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var refused = await Assert.ThrowsAnyAsync<Exception>(() => remote.CleanAsync([new CleanTarget { Kind = "temp", Path = windows }], "test"));
+        Assert.Equal("protected", refused.Message);
+        Assert.Single((await remote.DeleteAsync([Path.Combine(windows, "notepad.exe")], "test")).Failed);
+
         // A laptop that is not paired gets nothing.
         using var other = new TempDir();
         var stranger = Identity.LoadOrCreate(Path.Combine(other.Path, "id.bin"), "stranger", machineScope: false);

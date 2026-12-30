@@ -87,6 +87,7 @@
         <Border DockPanel.Dock="Right" Width="300" Background="{StaticResource Bar}" BorderBrush="{StaticResource Line}" BorderThickness="1,0,0,0">
             <ScrollViewer VerticalScrollBarVisibility="Auto">
                 <StackPanel Margin="16">
+                    <StackPanel x:Name="SelectPanel" Margin="0,0,0,22"/>
                     <TextBlock x:Name="GrewTitle" Foreground="{StaticResource Muted}" FontSize="11" FontWeight="SemiBold"/>
                     <StackPanel x:Name="GrewPanel" Margin="0,8,0,0"/>
                     <TextBlock x:Name="TypesTitle" Foreground="{StaticResource Muted}" FontSize="11" FontWeight="SemiBold" Margin="0,22,0,0"/>
