@@ -87,7 +87,7 @@ foreach (var c in a.Children(0).OrderByDescending(a.Size).Take(12))
 // Change journal: a new file must appear after Apply.
 var probe = Path.Combine(letter + ":\\", "Windows", "Temp", "maxascan-usn-probe.bin");
 File.WriteAllBytes(probe, new byte[5_000_000]);
-var changed = usn.Apply(a);
+var changed = usn.Collect() ? usn.ApplyTo(a) : -1;
 var k = a.Find(probe);
 Console.WriteLine();
 Console.WriteLine($"Change journal: {changed} changes read, probe file {(k >= 0 && a.Size(k) == 5_000_000 ? "found with the right size – OK" : "NOT found")}");

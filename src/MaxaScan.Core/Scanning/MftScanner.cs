@@ -121,6 +121,8 @@ public sealed unsafe class MftScanner : IDisposable
         public ulong ParentRef;
         public int SecurityId;
         public uint Attributes;
+        public int NameAt;
+        public ushort NameLength;
         public byte NameRank; // 0 = no name yet
         public bool InUse, IsDir, HasList;
     }
@@ -131,7 +133,7 @@ public sealed unsafe class MftScanner : IDisposable
         var sw = Stopwatch.StartNew();
         var total = RecordCount;
         var slots = new Slot[total];
-        var names = new string?[total];
+        var names = new NamePool();
         var chunk = new byte[Math.Max(_recordSize, (4 << 20) / _recordSize * _recordSize)];
         long recordNo = 0;
         foreach (var (_, lcn, clusters) in _extents)
@@ -155,16 +157,18 @@ public sealed unsafe class MftScanner : IDisposable
             }
         }
 
-        var index = new FileIndex($"{_letter}:\\") { Method = "MFT" };
+        var inUse = 0;
+        for (long r = 0; r < total; r++) if (slots[r].InUse && slots[r].NameRank > 0) inUse++;
+        var index = new FileIndex($"{_letter}:\\", inUse + 1, names) { Method = "MFT" };
         var map = new int[total];
         Array.Fill(map, -1);
         map[5] = 0; // the root folder
         for (long r = 0; r < total; r++)
         {
-            if (r == 5 || !slots[r].InUse || names[r] is null) continue;
+            if (r == 5 || !slots[r].InUse || slots[r].NameRank == 0) continue;
             ref var s = ref slots[r];
             var flags = FlagsOf(s);
-            map[r] = index.Add(names[r]!, FileIndex.NoParent, s.IsDir ? 0 : s.Size, s.IsDir ? 0 : s.Alloc, s.Modified, s.SecurityId, flags, (ulong)r);
+            map[r] = index.Add(s.NameAt, s.NameLength, FileIndex.NoParent, s.IsDir ? 0 : s.Size, s.IsDir ? 0 : s.Alloc, s.Modified, s.SecurityId, flags, (ulong)r);
         }
         for (long r = 0; r < total; r++)
         {
@@ -173,6 +177,7 @@ public sealed unsafe class MftScanner : IDisposable
             var parentRec = (long)(slots[r].ParentRef & 0xFFFFFFFFFFFF);
             index.SetParent(i, parentRec < total && map[parentRec] >= 0 ? map[parentRec] : 0);
         }
+        index.Trim();
         index.Finish();
         index.ScannedUtc = DateTime.UtcNow;
         index.Duration = sw.Elapsed;
@@ -180,7 +185,7 @@ public sealed unsafe class MftScanner : IDisposable
         return index;
     }
 
-    private void ParseRecord(byte* rec, long recordNo, Slot[] slots, string?[] names)
+    private void ParseRecord(byte* rec, long recordNo, Slot[] slots, NamePool names)
     {
         if (!Fixup(rec, _recordSize)) return;
         var flags = *(ushort*)(rec + 0x16);
@@ -188,13 +193,14 @@ public sealed unsafe class MftScanner : IDisposable
         var baseRef = *(ulong*)(rec + 0x20) & 0xFFFFFFFFFFFF;
         var target = baseRef != 0 ? (long)baseRef : recordNo;
         if (target >= slots.Length) return;
-        ParseInto(rec, baseRef == 0, flags, ref slots[target], ref names[target]);
+        string? none = null;
+        ParseInto(rec, baseRef == 0, flags, ref slots[target], ref none, names);
         // $BadClus (record 8): its $Bad stream is as big as the whole drive, but takes no space.
         if (target == 8) { slots[8].Size = 0; slots[8].Alloc = 0; }
     }
 
     /// <summary>Takes what one record says into the slot of its file (a base record also marks the file as in use).</summary>
-    private void ParseInto(byte* rec, bool isBase, ushort flags, ref Slot t, ref string? name)
+    private void ParseInto(byte* rec, bool isBase, ushort flags, ref Slot t, ref string? name, NamePool? names = null)
     {
         if (isBase)
         {
@@ -235,7 +241,8 @@ public sealed unsafe class MftScanner : IDisposable
                     {
                         t.NameRank = rank;
                         t.ParentRef = *(ulong*)v;
-                        name = new string((char*)(v + 0x42), 0, v[0x40]);
+                        if (names is null) name = new string((char*)(v + 0x42), 0, v[0x40]);
+                        else (t.NameAt, t.NameLength) = names.Add(new ReadOnlySpan<char>((char*)(v + 0x42), v[0x40]));
                     }
                     break;
                 }

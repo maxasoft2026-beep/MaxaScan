@@ -10,6 +10,8 @@ public static class Categories
 
     private static readonly Dictionary<string, int> ByExtension = new(StringComparer.OrdinalIgnoreCase);
 
+    private static readonly Dictionary<string, int>.AlternateLookup<ReadOnlySpan<char>> Lookup;
+
     static Categories()
     {
         void Add(int c, string list)
@@ -25,14 +27,17 @@ public static class Categories
         Add(Databases, "mdf ldf ndf db sqlite sqlite3 accdb mdb frm ibd myd myi fdb gdb");
         Add(System, "dll sys tmp temp log etl dmp evtx cache pf dat ini lnk cat mui");
         Add(Code, "cs js ts py java c cpp h hpp go rs php rb sh ps1 bat cmd sql css scss vue jsx tsx");
+        Lookup = ByExtension.GetAlternateLookup<ReadOnlySpan<char>>();
     }
 
-    public static int Of(string name, bool isDir)
+    public static int Of(string name, bool isDir) => Of(name.AsSpan(), isDir);
+
+    public static int Of(ReadOnlySpan<char> name, bool isDir)
     {
         if (isDir) return Folder;
         var dot = name.LastIndexOf('.');
         if (dot < 0 || dot == name.Length - 1) return Other;
-        return ByExtension.TryGetValue(name[(dot + 1)..], out var c) ? c : Other;
+        return Lookup.TryGetValue(name[(dot + 1)..], out var c) ? c : Other;
     }
 
     /// <summary>The key of the category's name in the texts of the window ("Cat_Documents"…).</summary>

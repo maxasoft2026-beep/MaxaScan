@@ -33,5 +33,19 @@ public class LanguagesTests
         }
     }
 
+    /// <summary>The address in the first step is a link to the page with the keys: it must be there in every language.</summary>
+    [Theory, MemberData(nameof(Codes))]
+    public void The_first_step_names_the_page_with_the_key(string code)
+    {
+        var t = Read(code);
+        var providers = Regex.Matches(File.ReadAllText(Path.Combine(Dir(), "..", "UserSettings.cs")), "new\\(\"(\\w+)\", .*\\s+\"([^\"]+)\", \"(https://[^\"]+)\"\\)");
+        Assert.Equal(9, providers.Count);
+        foreach (Match p in providers)
+        {
+            Assert.Contains(p.Groups[2].Value, t["Ai_" + p.Groups[1].Value].Split('\n')[0]);
+            Assert.StartsWith("https://" + p.Groups[2].Value, p.Groups[3].Value);
+        }
+    }
+
     private static IEnumerable<string> Places(string s) => Regex.Matches(s, @"\{\d[^}]*\}|%\d").Select(m => m.Value).Order();
 }

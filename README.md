@@ -23,6 +23,7 @@ Free, open-source disk space viewer for Windows. See what fills your drives, you
 - **Quiet automatic updates** – one small check a day; only a file signed by MaxaSoft is installed, with automatic return to the previous version if the new one does not start.
 - **21 languages** – the installer suggests the language of Windows, and the language chosen there becomes the program's language.
 - **Clean removal** – the uninstaller closes the program first and leaves nothing behind; it asks whether to delete the saved data and the quarantine too (a silent removal keeps them).
+- **Light** – on a server the list of files waits on the disk while nobody looks at it, so the service needs only a few tens of MB of memory.
 
 ## Pairing with a server
 

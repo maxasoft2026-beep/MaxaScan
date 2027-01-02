@@ -6,6 +6,7 @@ using MaxaScan.Core.Infrastructure;
 using MaxaScan.Core.Model;
 using MaxaScan.Core.Monitoring;
 using MaxaScan.Core.Scanning;
+using Timer = System.Threading.Timer;
 
 namespace MaxaScan.Core;
 
@@ -20,6 +21,11 @@ public sealed class ScanEngine : IScanSource, IDisposable
     {
         public VolumeInfo Info = new();
         public FileIndex? Index;
+        /// <summary>The list of files while nobody looks at it: on the disk instead of in the memory.</summary>
+        public FileStream? Parked;
+        public DateTime UsedUtc = DateTime.MinValue;
+        public DateTime SnapshotAt = DateTime.MinValue;
+        public bool HasIndex => Index is not null || Parked is not null;
         public UsnUpdater? Updater;
         public OwnerResolver Owners = new();
         public Task? Running;
@@ -33,6 +39,11 @@ public sealed class ScanEngine : IScanSource, IDisposable
     private readonly bool _isServer;
     private readonly Action<string>? _log;
 
+    /// <summary>A list nobody has asked for this long goes to the disk.</summary>
+    public static readonly TimeSpan ParkAfter = TimeSpan.FromMinutes(10);
+    private readonly Timer _parking;
+    private int _parkingNow;
+
     public SpaceMonitor Monitor { get; }
     public Quarantine Quarantine { get; }
 
@@ -44,6 +55,7 @@ public sealed class ScanEngine : IScanSource, IDisposable
         Directory.CreateDirectory(dataDir);
         Monitor = new SpaceMonitor(dataDir);
         Quarantine = new Quarantine(dataDir);
+        _parking = new Timer(_ => ParkIdle(ParkAfter), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
     }
 
     public string DisplayName => Environment.MachineName;
@@ -135,6 +147,8 @@ public sealed class ScanEngine : IScanSource, IDisposable
             var id = s.Info.Id;
             s.Info = new VolumeInfo { Id = id, Root = id + "\\", Network = share, Label = share.Length > 0 ? NetworkDrives.NameOf(share) : "", Checking = true };
             s.Index = null;
+            s.Parked?.Dispose();
+            s.Parked = null;
             s.Updater?.Dispose();
             s.Updater = null;
             s.ProbedUtc = DateTime.MinValue;
@@ -160,7 +174,7 @@ public sealed class ScanEngine : IScanSource, IDisposable
                     online = true;
                     info.Total = (long)total;
                     info.Free = (long)free;
-                    lock (s.Lock) if (s.Index is null && s.Running is not { IsCompleted: false }) info.Root = root;
+                    lock (s.Lock) if (!s.HasIndex && s.Running is not { IsCompleted: false }) info.Root = root;
                     if (info.FileSystem.Length == 0) info.FileSystem = Native.FileSystemOf(root);
                     break;
                 }
@@ -184,6 +198,12 @@ public sealed class ScanEngine : IScanSource, IDisposable
     /// <summary>Starts a scan (or returns the one that runs). Fast scan where possible.</summary>
     public Task ScanAsync(string volume, CancellationToken ct = default)
     {
+        StateOf(volume).UsedUtc = DateTime.UtcNow;
+        return StartScan(volume, ct);
+    }
+
+    private Task StartScan(string volume, CancellationToken ct = default)
+    {
         var s = StateOf(volume);
         lock (s.Lock)
         {
@@ -191,7 +211,7 @@ public sealed class ScanEngine : IScanSource, IDisposable
             s.Info.State = "scanning";
             s.Info.Progress = 0;
             s.Info.Error = null;
-            s.Running = Task.Factory.StartNew(() => DoScan(s, ct), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            s.Running = Task.Factory.StartNew(() => QuietThread.Run(_isServer, () => DoScan(s, ct)), ct, TaskCreationOptions.LongRunning, TaskScheduler.Default);
             return s.Running;
         }
     }
@@ -229,16 +249,18 @@ public sealed class ScanEngine : IScanSource, IDisposable
                     _log?.Invoke($"{root}: fast scan failed ({ex.Message}), ordinary scan");
                     updater?.Dispose();
                     updater = null;
-                    index = WalkScanner.Scan(root, p => s.Info.Progress = p, ct);
+                    index = WalkScanner.Scan(root, p => s.Info.Progress = p, ct, _isServer);
                 }
             }
-            else index = WalkScanner.Scan(root, p => s.Info.Progress = p, ct);
+            else index = WalkScanner.Scan(root, p => s.Info.Progress = p, ct, _isServer);
             // The connection was lost on the way: half a scan must not look like a smaller drive.
             if (network && !Directory.Exists(root)) throw new IOException("network-offline");
 
             lock (s.Lock)
             {
                 s.Updater?.Dispose();
+                s.Parked?.Dispose();
+                s.Parked = null;
                 s.Index = index;
                 s.Updater = updater;
                 s.Owners = new OwnerResolver();
@@ -254,7 +276,7 @@ public sealed class ScanEngine : IScanSource, IDisposable
         }
         catch (OperationCanceledException)
         {
-            s.Info.State = s.Index is null ? "none" : "ready";
+            s.Info.State = s.HasIndex ? "ready" : "none";
         }
         catch (Exception ex)
         {
@@ -265,6 +287,7 @@ public sealed class ScanEngine : IScanSource, IDisposable
         finally
         {
             Thread.CurrentThread.Priority = old;
+            MemoryRelease.AfterWork();
         }
     }
 
@@ -278,23 +301,141 @@ public sealed class ScanEngine : IScanSource, IDisposable
         int changed;
         lock (s.Lock)
         {
-            if (s.Index is null || s.Updater is null) return;
-            try { changed = s.Updater.Apply(s.Index); }
-            catch (Exception ex) { _log?.Invoke($"{volume}: change journal: {ex.Message}"); changed = -1; }
-            if (changed >= 0)
+            if (!s.HasIndex || s.Updater is null) return;
+            // On the disk: only what has changed is written down; it goes into the list when the list is needed.
+            if (s.Index is null && !SnapshotDue(s.SnapshotAt, DateTime.Now))
             {
-                s.Info.ScannedUtc = s.Index.ScannedUtc;
-                s.Info.Files = s.Index.FileCount(0);
+                var before = s.Updater.Pending;
+                changed = Collect(s) ? 0 : -1;
+                if (s.Updater.Pending > before) s.Info.ScannedUtc = DateTime.UtcNow;
+            }
+            else
+            {
+                changed = Loaded(s, used: false) is { } ix ? Catch(s, ix) : 0;
+                if (changed == 0) s.SnapshotAt = DateTime.Now;   // nothing new: the last sizes still hold
             }
         }
-        if (changed < 0) _ = ScanAsync(volume);
+        if (changed < 0) _ = StartScan(volume);
         else if (changed > 0) SaveSnapshot(s);
+    }
+
+    private bool Collect(VolumeState s)
+    {
+        try { return s.Updater!.Collect(); }
+        catch (Exception ex) { _log?.Invoke($"{s.Info.Id}: change journal: {ex.Message}"); return false; }
+    }
+
+    /// <summary>Brings the list up to date from the journal. Number of changed files, -1: a full scan is needed.</summary>
+    private int Catch(VolumeState s, FileIndex ix)
+    {
+        if (!Collect(s)) return -1;
+        int changed;
+        try { changed = s.Updater!.ApplyTo(ix); }
+        catch (Exception ex) { _log?.Invoke($"{s.Info.Id}: change journal: {ex.Message}"); return -1; }
+        s.Info.ScannedUtc = ix.ScannedUtc;
+        s.Info.Files = ix.FileCount(0);
+        return changed;
+    }
+
+    /// <summary>
+    /// "Grew since yesterday" needs the folder sizes of every day, also when nobody looks: the list is taken from the disk
+    /// for it every 6 hours and once more just before midnight.
+    /// </summary>
+    internal static bool SnapshotDue(DateTime last, DateTime now)
+    {
+        var late = now.Date.AddHours(23).AddMinutes(35);
+        return now - last >= TimeSpan.FromHours(6) || now >= late && last < late;
+    }
+
+    // ---- the list of files: in the memory while it is used, otherwise on the disk ----
+
+    private string ParkFile(VolumeState s) => Path.Combine(_dataDir, $"index-{SafeId(s.Info.Id)}.tmp");
+
+    /// <summary>The list of a drive, read back from the disk if it is there. Call with the lock of the drive held.</summary>
+    private FileIndex? Loaded(VolumeState s, bool used = true)
+    {
+        if (used) s.UsedUtc = DateTime.UtcNow;
+        if (s.Index is not null || s.Parked is not { } file) return s.Index;
+        try
+        {
+            file.Position = 0;
+            s.Index = FileIndex.Load(file);
+            // What changed while it was on the disk (the window shows the state of its last scan, as before).
+            if (_isServer && used && s.Updater is not null && Catch(s, s.Index) < 0) _ = StartScan(s.Info.Id);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            // Lost: the drive is scanned again.
+            _log?.Invoke($"{s.Info.Id}: the list could not be read back ({ex.Message})");
+            s.Index = null;
+            s.Info.State = "none";
+            s.Info.ScannedUtc = null;
+        }
+        file.Dispose();
+        s.Parked = null;
+        return s.Index;
+    }
+
+    /// <summary>Puts the lists that nobody has asked for lately on the disk and gives their memory back to Windows.</summary>
+    internal int ParkIdle(TimeSpan idle)
+    {
+        if (Interlocked.Exchange(ref _parkingNow, 1) == 1) return 0;
+        var parked = 0;
+        try
+        {
+            List<VolumeState> all;
+            lock (_volumes) all = _volumes.Values.ToList();
+            foreach (var s in all)
+            {
+                if (!System.Threading.Monitor.TryEnter(s.Lock)) continue;
+                try
+                {
+                    if (s.Index is null || s.Running is { IsCompleted: false } || DateTime.UtcNow - s.UsedUtc < idle) continue;
+                    if (Park(s)) parked++;
+                }
+                finally { System.Threading.Monitor.Exit(s.Lock); }
+            }
+        }
+        finally { Interlocked.Exchange(ref _parkingNow, 0); }
+        if (parked > 0) MemoryRelease.AfterWork();
+        return parked;
+    }
+
+    private bool Park(VolumeState s)
+    {
+        FileStream? file = null;
+        try
+        {
+            // Not on a drive that is nearly full: then the list stays in the memory.
+            if (new DriveInfo(Path.GetPathRoot(Path.GetFullPath(_dataDir))!).AvailableFreeSpace < 2L << 30) return false;
+            // The names of everybody's files: nobody else can open it, and Windows deletes it as soon as MaxaScan ends.
+            var security = new System.Security.AccessControl.FileSecurity();
+            security.SetAccessRuleProtection(true, false);
+            using (var me = System.Security.Principal.WindowsIdentity.GetCurrent())
+                foreach (var who in new[] { me.User!, new(System.Security.Principal.WellKnownSidType.LocalSystemSid, null), new(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null) })
+                    security.AddAccessRule(new(who, System.Security.AccessControl.FileSystemRights.FullControl, System.Security.AccessControl.AccessControlType.Allow));
+            var path = ParkFile(s);
+            File.Delete(path);
+            file = new FileInfo(path).Create(FileMode.CreateNew, System.Security.AccessControl.FileSystemRights.FullControl, FileShare.None, 1 << 16, FileOptions.DeleteOnClose, security);
+            s.Index!.Save(file);
+            file.Flush();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _log?.Invoke($"{s.Info.Id}: the list stays in the memory ({ex.Message})");
+            file?.Dispose();
+            s.UsedUtc = DateTime.UtcNow + TimeSpan.FromHours(1);
+            return false;
+        }
+        s.Parked = file;
+        s.Index = null;
+        return true;
     }
 
     private T WithIndex<T>(string volume, Func<VolumeState, FileIndex, T> f, T empty)
     {
         var s = StateOf(volume);
-        lock (s.Lock) return s.Index is null ? empty : f(s, s.Index);
+        lock (s.Lock) return Loaded(s) is { } ix ? f(s, ix) : empty;
     }
 
     public Task<NodeDto?> ViewAsync(string volume, string path, int depth, double minFraction, CancellationToken ct = default) =>
@@ -330,10 +471,8 @@ public sealed class ScanEngine : IScanSource, IDisposable
             var s = StateOf(volume);
             // Recycle bins, shadow copies and Windows' own files are on the server's side and cannot be seen from here.
             if (s.Info.Network is not null) return new List<HiddenItem>();
-            FileIndex? ix;
-            lock (s.Lock) ix = s.Index;
             List<HiddenItem> items;
-            lock (s.Lock) items = HiddenSpace.Measure(ix, s.Info.Root);
+            lock (s.Lock) items = HiddenSpace.Measure(Loaded(s), s.Info.Root);
             // Only what this list knows of: the window and the service each have their own quarantine.
             var root = s.Info.Root;
             var mine = Quarantine.Items().Where(q => string.Equals(Path.GetPathRoot(q.StoredPath), root, StringComparison.OrdinalIgnoreCase)).ToList();
@@ -425,7 +564,7 @@ public sealed class ScanEngine : IScanSource, IDisposable
         foreach (var v in targets.Where(t => t.Path.Length > 2).Select(t => Path.GetPathRoot(t.Path)?.TrimEnd('\\') ?? "").Where(v => v.Length == 2).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             VolumeState? s;
-            lock (_volumes) if (!_volumes.TryGetValue(v, out s) || s.Index is null) continue;
+            lock (_volumes) if (!_volumes.TryGetValue(v, out s) || !s.HasIndex) continue;
             if (s.Updater is not null) Refresh(v); else _ = ScanAsync(v);
         }
     }
@@ -433,23 +572,25 @@ public sealed class ScanEngine : IScanSource, IDisposable
     /// <summary>Takes a deleted file or folder (with everything in it) out of the index at once, without a new scan.</summary>
     private void RemoveFromIndex(string path)
     {
-        lock (_volumes)
-            foreach (var s in _volumes.Values)
-                lock (s.Lock)
+        // Not inside the lock of the list of drives: a list may have to be read from the disk first.
+        List<VolumeState> all;
+        lock (_volumes) all = _volumes.Values.ToList();
+        foreach (var s in all)
+            lock (s.Lock)
+            {
+                if (!path.StartsWith(s.Info.Root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) || Loaded(s) is not { } ix) continue;
+                var i = ix.Find(path);
+                if (i <= 0) continue;
+                var stack = new Stack<int>();
+                stack.Push(i);
+                while (stack.Count > 0)
                 {
-                    if (s.Index is not { } ix) continue;
-                    var i = ix.Find(path);
-                    if (i <= 0) continue;
-                    var stack = new Stack<int>();
-                    stack.Push(i);
-                    while (stack.Count > 0)
-                    {
-                        var k = stack.Pop();
-                        for (var c = ix.FirstChild(k); c >= 0; c = ix.NextSibling(c)) stack.Push(c);
-                        ix.MarkDeleted(k);
-                    }
-                    ix.Finish();
+                    var k = stack.Pop();
+                    for (var c = ix.FirstChild(k); c >= 0; c = ix.NextSibling(c)) stack.Push(c);
+                    ix.MarkDeleted(k);
                 }
+                ix.Finish();
+            }
     }
 
     public Task<List<QuarantineItem>> QuarantineAsync(CancellationToken ct = default) => Task.FromResult(Quarantine.Items());
@@ -488,6 +629,7 @@ public sealed class ScanEngine : IScanSource, IDisposable
             {
                 if (s.Index is null) return;
                 snap = IndexQueries.Snapshot(s.Index);
+                s.SnapshotAt = DateTime.Now;
             }
             var file = Path.Combine(SnapshotDir, $"{SafeId(s.Info.Id)}-{DateTime.Now:yyyyMMdd}.json");
             JsonStore.Save(file, snap);
@@ -505,8 +647,8 @@ public sealed class ScanEngine : IScanSource, IDisposable
         Dictionary<string, long> now;
         lock (s.Lock)
         {
-            if (s.Index is null) return report;
-            now = IndexQueries.Snapshot(s.Index);
+            if (Loaded(s) is not { } ix) return report;
+            now = IndexQueries.Snapshot(ix);
         }
         if (!Directory.Exists(SnapshotDir)) return report;
         var today = DateTime.Now.ToString("yyyyMMdd");
@@ -542,14 +684,14 @@ public sealed class ScanEngine : IScanSource, IDisposable
             if (v.State is "none" or "error" && exists && !busy)
             {
                 if (v.State == "error" && v.ScannedUtc is { } failed && DateTime.UtcNow - failed < TimeSpan.FromHours(1)) continue;
-                _ = ScanAsync(v.Id);
+                _ = StartScan(v.Id);
                 busy = true;
             }
             else if (v.State == "ready")
             {
-                if (v.ScannedUtc is { } t && DateTime.UtcNow - t > TimeSpan.FromHours(24) && v.Method != "MFT")
+                if (v.ScannedUtc is { } t && DateTime.UtcNow - t > TimeSpan.FromHours(24) && StateOf(v.Id).Updater is null)
                 {
-                    if (!busy) { _ = ScanAsync(v.Id); busy = true; }
+                    if (!busy) { _ = StartScan(v.Id); busy = true; }
                 }
                 else Refresh(v.Id);
             }
@@ -560,7 +702,12 @@ public sealed class ScanEngine : IScanSource, IDisposable
 
     public void Dispose()
     {
+        _parking.Dispose();
         lock (_volumes)
-            foreach (var s in _volumes.Values) s.Updater?.Dispose();
+            foreach (var s in _volumes.Values)
+            {
+                s.Updater?.Dispose();
+                s.Parked?.Dispose();
+            }
     }
 }

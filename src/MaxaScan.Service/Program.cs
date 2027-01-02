@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Net;
-using System.Runtime.InteropServices;
 using MaxaScan.Core;
 using MaxaScan.Core.Infrastructure;
 using MaxaScan.Core.Remote;
@@ -84,17 +83,13 @@ sealed class ModeFile
 
 sealed class Worker(Options options, ILogger<Worker> logger) : BackgroundService
 {
-    [DllImport("kernel32.dll")] private static extern bool SetPriorityClass(IntPtr process, uint priorityClass);
-    private const uint PROCESS_MODE_BACKGROUND_BEGIN = 0x00100000;
-
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        // Quiet: low CPU and disk priority for the whole service.
+        // Quiet: low CPU priority for the whole service; the scans also read the disk with low priority (QuietThread).
         try
         {
             using var me = Process.GetCurrentProcess();
             me.PriorityClass = ProcessPriorityClass.BelowNormal;
-            SetPriorityClass(me.Handle, PROCESS_MODE_BACKGROUND_BEGIN);
         }
         catch { }
         Directory.CreateDirectory(options.DataDir);
@@ -121,7 +116,8 @@ sealed class Worker(Options options, ILogger<Worker> logger) : BackgroundService
         {
             if (serving) try
             {
-                var alerts = engine.Tick();
+                List<MaxaScan.Core.Model.AlertDto> alerts = [];
+                QuietThread.Run(true, () => alerts = engine.Tick());
                 foreach (var a in alerts) Log($"Low space on {a.Volume}: {a.Free / (1L << 30)} GB free");
             }
             catch (Exception ex) { Log("tick: " + ex.Message); }

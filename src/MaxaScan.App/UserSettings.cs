@@ -94,20 +94,31 @@ public sealed class UserSettings
 /// Each needs the user's own key (Ollama runs on the computer and needs none); only the question is sent.</summary>
 public static class AiSearch
 {
-    public sealed record Provider(string Id, string Name, bool Free, bool NeedsKey, string Url, string Model, string KeyFrom);
+    /// <param name="Address">How the steps in the texts name the place ("1. Open …"); it becomes a link.</param>
+    /// <param name="KeyPage">The page where the key is made (Ollama: where the program is downloaded).</param>
+    public sealed record Provider(string Id, string Name, bool Free, bool NeedsKey, string Url, string Model, string KeyFrom, string Address, string KeyPage);
 
     /// <summary>Free ones first. Most speak the same language as OpenAI ("chat/completions").</summary>
     public static readonly Provider[] Providers =
     [
-        new("gemini", "Gemini (Google)", true, true, "", GeminiSearch.DefaultModel, "aistudio.google.com"),
-        new("groq", "Groq (Llama)", true, true, "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile", "console.groq.com"),
-        new("mistral", "Mistral", true, true, "https://api.mistral.ai/v1/chat/completions", "mistral-small-latest", "console.mistral.ai"),
-        new("cerebras", "Cerebras (Llama)", true, true, "https://api.cerebras.ai/v1/chat/completions", "llama-3.3-70b", "cloud.cerebras.ai"),
-        new("openrouter", "OpenRouter (free models)", true, true, "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free", "openrouter.ai"),
-        new("github", "GitHub Models", true, true, "https://models.github.ai/inference/chat/completions", "openai/gpt-4.1-mini", "github.com/settings/tokens"),
-        new("ollama", "Ollama (on this computer)", true, false, "http://localhost:11434/v1/chat/completions", "llama3.2", "ollama.com"),
-        new("openai", "ChatGPT (OpenAI)", false, true, "https://api.openai.com/v1/chat/completions", "gpt-4.1-mini", "platform.openai.com"),
-        new("claude", "Claude (Anthropic)", false, true, "https://api.anthropic.com/v1/messages", "claude-haiku-5-5", "console.anthropic.com"),
+        new("gemini", "Gemini (Google)", true, true, "", GeminiSearch.DefaultModel, "aistudio.google.com",
+            "aistudio.google.com/apikey", "https://aistudio.google.com/apikey"),
+        new("groq", "Groq (Llama)", true, true, "https://api.groq.com/openai/v1/chat/completions", "llama-3.3-70b-versatile", "console.groq.com",
+            "console.groq.com", "https://console.groq.com/keys"),
+        new("mistral", "Mistral", true, true, "https://api.mistral.ai/v1/chat/completions", "mistral-small-latest", "console.mistral.ai",
+            "console.mistral.ai", "https://console.mistral.ai/api-keys"),
+        new("cerebras", "Cerebras (Llama)", true, true, "https://api.cerebras.ai/v1/chat/completions", "llama-3.3-70b", "cloud.cerebras.ai",
+            "cloud.cerebras.ai", "https://cloud.cerebras.ai"),
+        new("openrouter", "OpenRouter (free models)", true, true, "https://openrouter.ai/api/v1/chat/completions", "meta-llama/llama-3.3-70b-instruct:free", "openrouter.ai",
+            "openrouter.ai", "https://openrouter.ai/settings/keys"),
+        new("github", "GitHub Models", true, true, "https://models.github.ai/inference/chat/completions", "openai/gpt-4.1-mini", "github.com/settings/tokens",
+            "github.com", "https://github.com/settings/personal-access-tokens"),
+        new("ollama", "Ollama (on this computer)", true, false, "http://localhost:11434/v1/chat/completions", "llama3.2", "ollama.com",
+            "ollama.com", "https://ollama.com/download"),
+        new("openai", "ChatGPT (OpenAI)", false, true, "https://api.openai.com/v1/chat/completions", "gpt-4.1-mini", "platform.openai.com",
+            "platform.openai.com", "https://platform.openai.com/api-keys"),
+        new("claude", "Claude (Anthropic)", false, true, "https://api.anthropic.com/v1/messages", "claude-haiku-5-5", "console.anthropic.com",
+            "console.anthropic.com", "https://console.anthropic.com/settings/keys"),
     ];
 
     public static Provider Get(string id) => Providers.FirstOrDefault(p => p.Id == id) ?? Providers[0];

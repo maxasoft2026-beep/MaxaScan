@@ -31,7 +31,7 @@ public static class IndexQueries
             IsDir = dir,
             Files = index.FileCount(i),
             Modified = index.ModifiedUtc(i),
-            Category = dir ? Dominant(index, i) : Categories.Of(index.Name(i), false),
+            Category = dir ? Dominant(index, i) : index.Category(i),
         };
         if (!dir || depth <= 0) return node;
         var kids = index.Children(i).Where(c => !index.IsDeleted(c)).OrderByDescending(index.Size).ToList();
@@ -74,7 +74,7 @@ public static class IndexQueries
                 for (var c = index.FirstChild(i); c >= 0; c = index.NextSibling(c)) stack.Push(c);
                 continue;
             }
-            size[Categories.Of(index.Name(i), false)] += index.Size(i);
+            size[index.Category(i)] += index.Size(i);
         }
         var best = Categories.Other;
         for (var c = 0; c < Categories.Count; c++) if (size[c] > size[best]) best = c;
@@ -113,7 +113,7 @@ public static class IndexQueries
             if (m < after || m > before) continue;
             var name = index.Name(i);
             if (exts is not null && (isDir || !exts.Contains(System.IO.Path.GetExtension(name).ToLowerInvariant()))) continue;
-            if (f.Category is { } cat && Categories.Of(name, isDir) != cat) continue;
+            if (f.Category is { } cat && index.Category(i) != cat) continue;
             if (wildcard is not null) { if (!wildcard.IsMatch(name)) continue; }
             else if (text is not null && name.IndexOf(text, StringComparison.OrdinalIgnoreCase) < 0) continue;
             if (ownerIds is not null && !ownerIds.Contains(index.SecurityId(i))) continue;
@@ -133,7 +133,7 @@ public static class IndexQueries
             Modified = index.ModifiedUtc(i),
             IsDir = index.IsDir(i),
             Owner = owners?.NameOf(index, index.SecurityId(i)),
-            Category = Categories.Of(index.Name(i), index.IsDir(i)),
+            Category = index.Category(i),
         }).ToList();
     }
 
@@ -152,7 +152,7 @@ public static class IndexQueries
                 continue;
             }
             if (index.IsDeleted(i)) continue;
-            var cat = Categories.Of(index.Name(i), false);
+            var cat = index.Category(i);
             size[cat] += index.Size(i);
             files[cat]++;
         }
@@ -171,7 +171,7 @@ public static class IndexQueries
             if (!bySid.TryGetValue(sid, out var u)) bySid[sid] = u = new OwnerUsage();
             u.Size += index.Size(i);
             u.Files++;
-            var cat = Categories.Of(index.Name(i), false);
+            var cat = index.Category(i);
             u.ByCategory[cat] = u.ByCategory.GetValueOrDefault(cat) + index.Size(i);
         }
         // Several security descriptors can have the same owner: join them by name.

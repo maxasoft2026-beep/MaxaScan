@@ -13,6 +13,10 @@ public sealed unsafe class UsnUpdater : IDisposable
     private readonly MftScanner _mft;
     private ulong _journalId;
     private long _nextUsn;
+    private readonly HashSet<ulong> _pending = new();
+
+    /// <summary>Files known to have changed and not put into the index yet.</summary>
+    public int Pending => _pending.Count;
 
     public UsnUpdater(MftScanner mft)
     {
@@ -30,15 +34,18 @@ public sealed unsafe class UsnUpdater : IDisposable
         return j;
     }
 
-    /// <summary>Applies the changes to the index. Returns the number of changed files, or -1 when a full scan is needed.</summary>
-    public int Apply(FileIndex index)
+    /// <summary>
+    /// Reads which files have changed since the last look. Needs no index, so it may be on the disk meanwhile.
+    /// False: the journal was reset or has lost entries, a full scan is needed.
+    /// </summary>
+    public bool Collect()
     {
         Native.USN_JOURNAL_DATA_V0 j;
         try { j = Query(); }
-        catch (Win32Exception) { return -1; }
-        if (j.UsnJournalID != _journalId || _nextUsn < j.LowestValidUsn) return -1;
+        catch (Win32Exception) { return false; }
+        if (j.UsnJournalID != _journalId || _nextUsn < j.LowestValidUsn) return false;
 
-        var changed = new HashSet<ulong>();
+        var changed = _pending;
         var buffer = new byte[1 << 16];
         var read = new Native.READ_USN_JOURNAL_DATA_V0
         {
@@ -57,7 +64,7 @@ public sealed unsafe class UsnUpdater : IDisposable
                 {
                     var err = Marshal.GetLastWin32Error();
                     if (err == Native.ERROR_HANDLE_EOF) break;
-                    return -1;
+                    return false;
                 }
                 if (got <= 8) { read.StartUsn = *(long*)b; break; }
                 var next = *(long*)b;
@@ -79,10 +86,16 @@ public sealed unsafe class UsnUpdater : IDisposable
             }
         }
         _nextUsn = read.StartUsn;
-        if (changed.Count == 0) return 0;
+        return true;
+    }
+
+    /// <summary>Puts the collected changes into the index. Returns the number of changed files.</summary>
+    public int ApplyTo(FileIndex index)
+    {
+        if (_pending.Count == 0) return 0;
 
         var touched = 0;
-        foreach (var rec in changed)
+        foreach (var rec in _pending)
         {
             if (rec < 16 && rec != 5) continue;
             var i = index.ByFrn(rec);
@@ -112,6 +125,8 @@ public sealed unsafe class UsnUpdater : IDisposable
             }
             touched++;
         }
+        _pending.Clear();
+        _pending.TrimExcess();
         if (touched > 0)
         {
             index.Finish();

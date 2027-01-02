@@ -13,7 +13,7 @@ public static class WalkScanner
 {
     private readonly record struct Entry(string Name, bool IsDir, long Size, long Modified, byte Flags);
 
-    public static FileIndex Scan(string root, Action<double>? progress = null, CancellationToken ct = default)
+    public static FileIndex Scan(string root, Action<double>? progress = null, CancellationToken ct = default, bool quiet = false)
     {
         var sw = Stopwatch.StartNew();
         root = Path.GetFullPath(root);
@@ -59,7 +59,7 @@ public static class WalkScanner
 
         var threads = Enumerable.Range(0, workers).Select(_ => new Thread(() =>
         {
-            try { Worker(); } catch (OperationCanceledException) { }
+            try { Infrastructure.QuietThread.Run(quiet, Worker); } catch (OperationCanceledException) { }
         }) { IsBackground = true, Priority = ThreadPriority.BelowNormal }).ToArray();
         foreach (var t in threads) t.Start();
 
@@ -92,6 +92,7 @@ public static class WalkScanner
             pending.CompleteAdding();
         }
         foreach (var t in threads) t.Join();
+        index.Trim();
         index.Finish();
         index.ScannedUtc = DateTime.UtcNow;
         index.Duration = sw.Elapsed;

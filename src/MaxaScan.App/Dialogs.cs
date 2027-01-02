@@ -652,6 +652,22 @@ public sealed class AddServerWindow : DarkWindow
 
 public sealed class SettingsWindow : DarkWindow
 {
+    /// <summary>A link that opens in the browser.</summary>
+    private System.Windows.Documents.Hyperlink Link(string text, string address)
+    {
+        var link = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(text))
+        {
+            NavigateUri = new Uri(address), ToolTip = address,
+            Foreground = (System.Windows.Media.Brush)FindResource("Accent"),
+        };
+        link.RequestNavigate += (_, e) =>
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); } catch { }
+            e.Handled = true;
+        };
+        return link;
+    }
+
     public SettingsWindow(MainWindow main, IScanSource source) : base(main, Loc.T("SettingsTitle"), 620, 720)
     {
         var s = main.Settings;
@@ -678,7 +694,17 @@ public sealed class SettingsWindow : DarkWindow
         };
         void ShowSteps(AiSearch.Provider pr)
         {
-            steps.Text = Loc.T("AiHowTo") + "\n" + Loc.T("Ai_" + pr.Id);
+            // The address in the first step opens the page with the keys.
+            var text = Loc.T("AiHowTo") + "\n" + Loc.T("Ai_" + pr.Id);
+            var at = text.IndexOf(pr.Address, StringComparison.Ordinal);
+            steps.Inlines.Clear();
+            if (at < 0) steps.Inlines.Add(text);
+            else
+            {
+                steps.Inlines.Add(text[..at]);
+                steps.Inlines.Add(Link(pr.Address, pr.KeyPage));
+                steps.Inlines.Add(text[(at + pr.Address.Length)..]);
+            }
             key.IsEnabled = pr.NeedsKey;
         }
         var current = AiSearch.Providers[aiIndex].Id;
@@ -751,16 +777,7 @@ public sealed class SettingsWindow : DarkWindow
         Body.Children.Add(Logo(44));
         Body.Children.Add(Label(Loc.F("AboutText", AppPaths.Version, Loc.Day(exe)), 12, muted: true));
         // The site as a link (opens in the browser).
-        var site = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("maxasoft.app"))
-        {
-            NavigateUri = new Uri("https://maxasoft.app"),
-            Foreground = (System.Windows.Media.Brush)FindResource("Accent"),
-        };
-        site.RequestNavigate += (_, e) =>
-        {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri) { UseShellExecute = true }); } catch { }
-            e.Handled = true;
-        };
+        var site = Link("maxasoft.app", "https://maxasoft.app");
         var siteLine = new TextBlock { FontSize = 12, Margin = new Thickness(0, 2, 0, 0) };
         siteLine.Inlines.Add(site);
         Body.Children.Add(siteLine);

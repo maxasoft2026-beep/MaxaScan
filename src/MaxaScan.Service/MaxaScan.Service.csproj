@@ -4,6 +4,8 @@
     <RootNamespace>MaxaScan.Service</RootNamespace>
     <AssemblyName>MaxaScan.Service</AssemblyName>
     <OutputType>Exe</OutputType>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>false</ConcurrentGarbageCollection>
     <ApplicationIcon>..\..\installer\maxascan.ico</ApplicationIcon>
   </PropertyGroup>
   <ItemGroup>

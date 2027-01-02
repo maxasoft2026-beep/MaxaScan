@@ -103,6 +103,14 @@ public partial class MainWindow
                 App.SaveShot(w, file);
                 w.Close();
             }
+            else if (step == "settings")
+            {
+                var w = new SettingsWindow(this, _source);
+                w.Show();
+                await Task.Delay(1500);
+                App.SaveShot(w, file);
+                w.Close();
+            }
             else if (step == "clean")
             {
                 var w = new CleanWindow(this, _source, CurrentVolume!) { Height = 1500 };
